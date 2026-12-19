@@ -14,6 +14,15 @@ struct CatalogManagerView: View {
     @State private var loadedInput = ""
     @State private var loadedURL = ""
     @State private var conflict = false
+    @State private var pendingSource: String?
+    private var hasEdits: Bool { input != loadedInput || sourceURL != loadedURL }
+    private var sourceSelection: Binding<String> {
+        Binding(get: { sourceID }, set: { next in
+            guard next != sourceID else { return }
+            if hasEdits { pendingSource = next }
+            else { sourceID = next }
+        })
+    }
     private var currentEntry: CatalogEntry? { model.catalog.entries.first { $0.id == sourceID } }
 
     var body: some View {
@@ -32,7 +41,7 @@ struct CatalogManagerView: View {
                 Button("catalog.json 내보내기", action: model.exportCatalog)
             }
             Divider()
-            Picker("검토 대상", selection: $sourceID) {
+            Picker("검토 대상", selection: sourceSelection) {
                 ForEach(AdService.networks) { Text($0.name).tag($0.id) }
                 ForEach(AdService.mediations) { Text("\($0.name) 기본 목록").tag($0.id) }
             }.disabled(fetching)
@@ -81,6 +90,13 @@ struct CatalogManagerView: View {
             .onChange(of: input) { reviewed = false }
             .onChange(of: sourceURL) { reviewed = false }
             .onAppear { loadSource() }
+            .alert("등록하지 않은 입력을 버리고 업체를 전환할까요?", isPresented: Binding(
+                get: { pendingSource != nil },
+                set: { if !$0 { pendingSource = nil } }
+            ), presenting: pendingSource) { next in
+                Button("계속 편집", role: .cancel) {}
+                Button("버리고 전환", role: .destructive) { sourceID = next }
+            }
             .alert("검토 중인 업체의 목록이 갱신됐습니다", isPresented: $conflict) {
                 Button("입력 유지", role: .cancel) {
                     baseline = currentEntry
@@ -93,7 +109,7 @@ struct CatalogManagerView: View {
     private func reconcile() {
         guard baseline != currentEntry else { return }
         reviewed = false
-        if input != loadedInput || sourceURL != loadedURL {
+        if hasEdits {
             conflict = true
         } else {
             reload()

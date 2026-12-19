@@ -3,6 +3,10 @@ import Foundation
 struct MergedSKAdNetworkItems: Equatable {
     let identifiers: [String]
 
+    var invalidIdentifiers: [String] {
+        identifiers.filter { !AdCatalog.validID($0) }
+    }
+
     var xmlFragment: String {
         let body = identifiers.map { identifier in
             """

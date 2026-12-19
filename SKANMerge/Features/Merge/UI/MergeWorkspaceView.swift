@@ -112,6 +112,13 @@ private struct MergeEditorTabView: View {
                         .disabled(mergedResult.identifiers.isEmpty)
                 }
 
+                let invalid = mergedResult.invalidIdentifiers
+                if !invalid.isEmpty {
+                    Label("10자 규격에 맞지 않는 ID \(invalid.count)개도 복사됩니다.", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .help(invalid.joined(separator: "\n"))
+                }
+
                 if mergedResult.identifiers.isEmpty {
                     ContentUnavailableView(
                         "병합 결과가 아직 없습니다",

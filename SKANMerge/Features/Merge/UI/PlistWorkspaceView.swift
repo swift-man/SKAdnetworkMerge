@@ -289,6 +289,7 @@ private final class PreviewCache {
         let targets: [Int]
     }
 
+    // Opening or saving creates a new document ID for each immutable plist snapshot.
     private var last: (UUID, [String], Bool, Preview)?
 
     func value(_ document: PlistDocument, ids: [String], originalOnly: Bool) -> Preview {

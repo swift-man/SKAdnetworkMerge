@@ -2,6 +2,15 @@ import XCTest
 @testable import SKANMerge
 
 final class SKAdNetworkMergerTests: XCTestCase {
+    func testTextMergeReportsInvalidLengthsWithoutChangingOutput() {
+        let result = SKAdNetworkMerger().merge(snippets: [
+            "short.skadnetwork cstr6suwn9.skadnetwork short.skadnetwork toolong1234.skadnetwork"
+        ])
+        XCTAssertEqual(result.invalidIdentifiers, ["short.skadnetwork", "toolong1234.skadnetwork"])
+        XCTAssertEqual(result.identifiers.count, 3)
+        XCTAssertTrue(result.xmlFragment.contains("<string>short.skadnetwork</string>"))
+    }
+
     func testCommentsAndSentencePunctuation() {
         let extractor = SKAdNetworkIdentifierExtractor()
         let id = "cstr6suwn9.skadnetwork"
