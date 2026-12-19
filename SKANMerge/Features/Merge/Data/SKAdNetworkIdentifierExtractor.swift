@@ -13,7 +13,7 @@ struct SKAdNetworkIdentifierExtractor {
                 return nil
             }
 
-            return String(rawText[identifierRange])
+            return String(rawText[identifierRange]).lowercased()
         }
     }
 }

@@ -7,7 +7,7 @@ struct MergeWorkspaceView: View {
         TabView(selection: $viewModel.selectedTabID) {
             ForEach(Array(viewModel.tabs.enumerated()), id: \.element.id) { index, tab in
                 MergeEditorTabView(
-                    tab: binding(for: tab.id),
+                    tab: binding(for: tab),
                     displayTitle: tab.displayTitle(fallbackIndex: index + 1),
                     extractedCount: viewModel.identifierCount(for: tab.id),
                     mergedResult: viewModel.mergedResult,
@@ -48,17 +48,13 @@ struct MergeWorkspaceView: View {
         }
     }
 
-    private func binding(for tabID: MergeInputTab.ID) -> Binding<MergeInputTab> {
+    private func binding(for snapshot: MergeInputTab) -> Binding<MergeInputTab> {
         Binding(
             get: {
-                guard let tab = viewModel.tabs.first(where: { $0.id == tabID }) else {
-                    preconditionFailure("Missing tab for identifier: \(tabID)")
-                }
-
-                return tab
+                viewModel.tabs.first { $0.id == snapshot.id } ?? snapshot
             },
             set: { updatedTab in
-                guard let index = viewModel.tabs.firstIndex(where: { $0.id == tabID }) else {
+                guard let index = viewModel.tabs.firstIndex(where: { $0.id == snapshot.id }) else {
                     return
                 }
 

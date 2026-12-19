@@ -6,6 +6,32 @@ final class CatalogTests: XCTestCase {
         CatalogEntry(id: id, sourceURL: "https://example.com/official", verifiedAt: "2026-09-10T00:00:00Z", identifiers: identifiers)
     }
 
+    @MainActor
+    func testPendingEditsSurviveRestartUntilPublished() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = CatalogStore(directory: directory)
+        let initial = PlistWorkspaceModel(store: store)
+        let local = "cstr6suwn9.skadnetwork"
+        try initial.verifySource(id: "admob", sourceURL: "https://example.com", text: local)
+        let model = PlistWorkspaceModel(store: store)
+        let approved = model.catalog
+        await model.sync { _ in .empty }
+        XCTAssertEqual(model.catalog, approved)
+        let remote = AdCatalog(version: "2", entries: [entry("admob", identifiers: ["4dzt52r2t5.skadnetwork"])])
+        await model.sync { _ in remote }
+        XCTAssertEqual(model.catalog.entries, approved.entries)
+        await model.sync { _ in approved }
+        XCTAssertTrue(try store.loadCache().pending.isEmpty)
+        await model.sync { _ in remote }
+        XCTAssertEqual(model.catalog, remote)
+        await model.sync { _ in
+            try model.install(approved)
+            return remote
+        }
+        XCTAssertEqual(model.catalog, approved)
+    }
+
     func testSharedIDRemainsWhenOneNetworkIsUnchecked() throws {
         let shared = "cstr6suwn9.skadnetwork"
         let unique = "4dzt52r2t5.skadnetwork"
@@ -32,6 +58,7 @@ final class CatalogTests: XCTestCase {
         let catalog = AdCatalog(version: "1", entries: [entry("admob", identifiers: ["cstr6suwn9.skadnetwork"])])
         try store.save(catalog)
         XCTAssertEqual(try store.load(), catalog)
+        XCTAssertThrowsError(try store.save(AdCatalog(version: String(repeating: "a", count: 5_000_001), entries: [])))
         XCTAssertThrowsError(try store.save(AdCatalog(version: "", entries: [])))
         XCTAssertEqual(try store.load(), catalog)
     }

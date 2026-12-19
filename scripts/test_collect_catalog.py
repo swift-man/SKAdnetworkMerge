@@ -1,8 +1,28 @@
 import unittest
-from collect_catalog import extract_ids
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from collect_catalog import approve, extract_ids
 
 
 class CollectorTests(unittest.TestCase):
+    def test_approval_requires_https_and_normalizes_ids(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "sources.json").write_text('[{"id":"admob","name":"AdMob"}]')
+            (root / "catalog.json").write_text('{"entries":[]}')
+            (root / "candidates").mkdir()
+            path = root / "candidates/admob.json"
+            data = {"id": "admob", "sourceURL": "http://example.com", "identifiers": ["CSTR6SUWN9.skadnetwork", "cstr6suwn9.skadnetwork"]}
+            path.write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                approve("admob", root)
+            data["sourceURL"] = "https://example.com"
+            path.write_text(json.dumps(data))
+            approve("admob", root)
+            entry = json.loads((root / "catalog.json").read_text())["entries"][0]
+            self.assertEqual(entry["identifiers"], ["cstr6suwn9.skadnetwork"])
+
     def test_json_requires_valid_json_and_nonempty_ids(self):
         self.assertEqual(extract_ids('{"ids": ["CSTR6SUWN9.skadnetwork", "cstr6suwn9.skadnetwork"]}', "json"), ["cstr6suwn9.skadnetwork"])
         with self.assertRaises(ValueError):

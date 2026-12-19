@@ -14,27 +14,44 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s scripts -p 'test_*.py'
-      - run: python scripts/collect_catalog.py
+      - id: collect
+        continue-on-error: true
+        run: python scripts/collect_catalog.py
       - name: Open or update review PR
         env:
+          BASE: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$(git status --porcelain -- candidates/)" ]; then
-            exit 0
+          branch=codex/update-skadnetwork-candidates
+          open=$(gh pr list --head "$branch" --state open --json number --jq 'length')
+          if [ "$open" != 0 ]; then exit 0; fi
+          if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+            if ! git merge-base --is-ancestor "origin/$branch" HEAD; then
+              # Retry an interrupted push/create pair without rewriting reviewer edits.
+              if git diff --quiet "origin/$BASE...origin/$branch" -- candidates/ ||
+                 ! git diff --quiet "origin/$BASE...origin/$branch" -- . ':(exclude)candidates/**' ':(exclude)vendors/**' ':(exclude)catalog.json'; then
+                echo "::error::Unexpected candidate branch contents. Review before retrying."
+                exit 1
+              fi
+              gh pr create --base "$BASE" --head "$branch" --title 'docs. update SKAdNetwork candidate lists' --body-file .github/catalog-pr-body.md
+              exit 0
+            fi
           fi
+          git add candidates/
+          if git diff --cached --quiet; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          branch=codex/update-skadnetwork-candidates
-          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
-            echo 'An existing candidate branch requires review; leaving it unchanged.'
-            exit 0
-          fi
           git switch -c "$branch"
-          git add candidates/
           git commit -m 'docs: update SKAdNetwork candidate lists'
           git push -u origin "$branch"
-          gh pr create --title 'docs: update SKAdNetwork candidate lists' --body-file .github/catalog-pr-body.md
+          gh pr create --base "$BASE" --head "$branch" --title 'docs. update SKAdNetwork candidate lists' --body-file .github/catalog-pr-body.md
+      - name: Report collection failures
+        if: always() && steps.collect.outcome == 'failure'
+        run: exit 1

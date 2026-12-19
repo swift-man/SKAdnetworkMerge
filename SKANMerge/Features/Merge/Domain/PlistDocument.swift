@@ -36,10 +36,12 @@ struct PlistDocument: Identifiable {
     var title: String { url?.lastPathComponent ?? "새 Info.plist" }
     var existingItems: [[String: Any]] { root["SKAdNetworkItems"] as? [[String: Any]] ?? [] }
     var existingIDs: [String] { existingItems.compactMap { $0["SKAdNetworkIdentifier"] as? String } }
-    var duplicateCount: Int { existingIDs.count - Set(existingIDs).count }
+    var duplicateCount: Int { existingIDs.count - normalizedIDs.count }
+
+    private var normalizedIDs: Set<String> { Set(existingIDs.map { $0.lowercased() }) }
 
     func additions(for identifiers: [String]) -> [String] {
-        Set(identifiers).subtracting(Set(existingIDs)).sorted()
+        Set(identifiers.map { $0.lowercased() }).subtracting(normalizedIDs).sorted()
     }
 
     func output(for identifiers: [String], xmlPreview: Bool = false) throws -> Data {

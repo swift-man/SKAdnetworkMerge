@@ -5,6 +5,15 @@ final class PlistDocumentTests: XCTestCase {
     private let existingID = "cstr6suwn9.skadnetwork"
     private let newID = "4dzt52r2t5.skadnetwork"
 
+    func testCaseVariantsPreserveOriginal() throws {
+        let items = [existingID.uppercased(), existingID].map { ["SKAdNetworkIdentifier": $0] }
+        let data = try PropertyListSerialization.data(fromPropertyList: ["SKAdNetworkItems": items], format: .xml, options: 0)
+        let doc = try PlistDocument(data: data)
+        XCTAssertEqual(doc.duplicateCount, 1)
+        XCTAssertEqual(try doc.output(for: [existingID]), data)
+        XCTAssertEqual(SKAdNetworkMerger().merge(snippets: ["CSTR6SUWN9.skadnetwork", existingID]).identifiers, [existingID])
+    }
+
     func testMergePreservesDuplicateEntriesExtraKeysAndOtherSettings() throws {
         let root: [String: Any] = [
             "CFBundleName": "Original App",

@@ -5,6 +5,7 @@ struct PlistWorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var previewMode = "소스"
 
+    @State private var previewCache = PreviewCache()
     @State private var index = 0
     @State private var detailsID: String?
     @State private var errorsOnly = false
@@ -105,10 +106,10 @@ struct PlistWorkspaceView: View {
 
     @ViewBuilder private var editor: some View {
         if let document = model.current {
-            let original = document.preview(for: [])
-            let result = document.preview(for: model.requestedIDs(for: document))
-            let lines = PlistSourceDiff.lines(original: original, result: previewMode == "원본" ? original : result)
-            let targets = PlistSourceDiff.targets(in: lines)
+            let preview = previewCache.value(document, ids: model.requestedIDs(for: document), originalOnly: previewMode == "원본")
+            let result = preview.result
+            let lines = preview.lines
+            let targets = preview.targets
             let position = targets.indices.contains(index) ? index : 0
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
@@ -146,7 +147,7 @@ struct PlistWorkspaceView: View {
                 HStack {
                     Button("변경 취소", action: model.discard)
                     Spacer()
-                    Button("결과 복사") { PasteboardService().copy(document.preview(for: model.requestedIDs(for: document))) }
+                    Button("결과 복사") { PasteboardService().copy(result) }
                 }.padding(10)
             }.background(Color(nsColor: .textBackgroundColor))
         } else {
@@ -278,5 +279,25 @@ struct PlistWorkspaceView: View {
     private func panelTitle(_ title: String, icon: String) -> some View {
         HStack { Image(systemName: icon); Text(title); Spacer() }
             .font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(12)
+    }
+}
+
+private final class PreviewCache {
+    struct Preview {
+        let result: String
+        let lines: [PlistSourceLine]
+        let targets: [Int]
+    }
+
+    private var last: (UUID, [String], Bool, Preview)?
+
+    func value(_ document: PlistDocument, ids: [String], originalOnly: Bool) -> Preview {
+        if let last, last.0 == document.id, last.1 == ids, last.2 == originalOnly { return last.3 }
+        let original = document.preview(for: [])
+        let result = ids.isEmpty ? original : document.preview(for: ids)
+        let lines = PlistSourceDiff.lines(original: original, result: originalOnly ? original : result)
+        let preview = Preview(result: result, lines: lines, targets: PlistSourceDiff.targets(in: lines))
+        last = (document.id, ids, originalOnly, preview)
+        return preview
     }
 }

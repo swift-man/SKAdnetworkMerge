@@ -10,6 +10,9 @@ struct CatalogManagerView: View {
     @State private var errorMessage = ""
     @State private var fetching = false
 
+    @State private var baseline: CatalogEntry?
+    private var currentEntry: CatalogEntry? { model.catalog.entries.first { $0.id == sourceID } }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack { Text("광고 데이터 관리").font(.title2); Spacer(); Button("닫기") { dismiss() } }
@@ -51,7 +54,9 @@ struct CatalogManagerView: View {
                 Spacer()
                 Button("검증 완료 · 등록") {
                     do {
+                        guard baseline == currentEntry else { loadSource(); return }
                         try model.verifySource(id: sourceID, sourceURL: sourceURL, text: input)
+                        baseline = currentEntry
                         errorMessage = "등록 완료"
                         reviewed = false
                     } catch { errorMessage = error.localizedDescription }
@@ -59,6 +64,9 @@ struct CatalogManagerView: View {
             }
         }.padding(24).frame(width: 740, height: 650)
             .onChange(of: sourceID) { loadSource() }
+            .onChange(of: currentEntry) {
+                if baseline != currentEntry { loadSource() }
+            }
             .onChange(of: input) { reviewed = false }
             .onChange(of: sourceURL) { reviewed = false }
             .onAppear { loadSource() }
@@ -66,7 +74,8 @@ struct CatalogManagerView: View {
 
     private func loadSource() {
         guard let service = AdService.all.first(where: { $0.id == sourceID }) else { return }
-        let entry = model.catalog.entries.first { $0.id == sourceID }
+        let entry = currentEntry
+        baseline = entry
         sourceURL = entry?.sourceURL ?? service.sourceURL
         input = entry?.identifiers.joined(separator: "\n") ?? ""
         reviewed = false
@@ -83,6 +92,7 @@ struct CatalogManagerView: View {
 
     private func fetch(_ service: AdService) async {
         guard let address = service.downloadURL, let url = URL(string: address) else { return }
+        let initial = currentEntry
         fetching = true
         defer { fetching = false }
         do {
@@ -94,6 +104,8 @@ struct CatalogManagerView: View {
             _ = try JSONSerialization.jsonObject(with: data)
             let text = String(decoding: data, as: UTF8.self)
             guard !SKAdNetworkIdentifierExtractor().extract(from: text).isEmpty else { throw CatalogError.invalid }
+            guard initial == currentEntry else { return }
+            errorMessage = "공식 JSON 수집 완료. 목록을 검토하세요."
             input = text
             sourceURL = service.sourceURL
             reviewed = false

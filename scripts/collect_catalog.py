@@ -7,8 +7,9 @@ from pathlib import Path
 import re
 import sys
 import urllib.request
+from urllib.parse import urlsplit
 
-ID = re.compile(r"(?<![A-Za-z0-9])([a-z0-9]{10}\.skadnetwork)(?![A-Za-z0-9])", re.I)
+ID = re.compile(r"(?<![A-Za-z0-9])([a-z0-9]{10}\.skadnetwork)(?![A-Za-z0-9])", re.I | re.ASCII)
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -84,12 +85,15 @@ def approve(source_id, root=ROOT):
     if source is None:
         raise ValueError("Unknown source")
     candidate = json.loads((root / "candidates" / f"{source_id}.json").read_text())
+    location = urlsplit(candidate["sourceURL"])
+    if location.scheme != "https" or not location.hostname:
+        raise ValueError("Expected HTTPS source")
     ids = candidate["identifiers"]
     if candidate["id"] != source_id or not ids or not all(ID.fullmatch(value) for value in ids):
         raise ValueError("Invalid candidate")
     catalog = json.loads((root / "catalog.json").read_text())
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    entry = {"id": source_id, "sourceURL": candidate["sourceURL"], "verifiedAt": now, "identifiers": sorted(set(ids))}
+    entry = {"id": source_id, "sourceURL": candidate["sourceURL"], "verifiedAt": now, "identifiers": sorted({value.lower() for value in ids})}
     catalog["entries"] = [item for item in catalog["entries"] if item["id"] != source_id] + [entry]
     catalog["version"] = now
     (root / "catalog.json").write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")

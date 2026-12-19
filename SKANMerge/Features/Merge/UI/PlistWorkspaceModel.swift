@@ -21,12 +21,17 @@ final class PlistWorkspaceModel {
     var repository: String {
         didSet { UserDefaults.standard.set(repository, forKey: "catalogRepository") }
     }
+    private var pending: Set<String> = []
     private let store: CatalogStore
 
     init(store: CatalogStore = CatalogStore()) {
         self.store = store
         repository = UserDefaults.standard.string(forKey: "catalogRepository") ?? "swift-man/SKAdnetworkMerge"
-        do { catalog = try store.load() }
+        do {
+            let cache = try store.loadCache()
+            catalog = cache.catalog
+            pending = cache.pending
+        }
         catch {
             if FileManager.default.fileExists(atPath: store.directory.appendingPathComponent("catalog.json").path) {
                 log("캐시 불러오기 실패: \(error.localizedDescription)", error: true)
@@ -135,6 +140,10 @@ final class PlistWorkspaceModel {
             destination = panel.url
         }
         guard let destination else { return }
+        if documents.contains(where: { $0.id != document.id && $0.url?.standardizedFileURL == destination.standardizedFileURL }) {
+            log("다른 탭에서 열린 파일입니다. 다른 경로를 선택하세요.", error: true)
+            return
+        }
         do {
             if document.url != nil {
                 guard try Data(contentsOf: destination) == document.originalData else { throw PlistEditError.changedOnDisk }
@@ -149,6 +158,10 @@ final class PlistWorkspaceModel {
     }
 
     func sync() async {
+        await sync { try await self.store.fetch(repository: $0) }
+    }
+
+    func sync(fetch: (String) async throws -> AdCatalog) async {
         guard !isSyncing else { return }
         isSyncing = true
         defer { isSyncing = false }
@@ -156,7 +169,7 @@ final class PlistWorkspaceModel {
         let requestedRepository = repository.trimmingCharacters(in: .whitespacesAndNewlines)
         let startingCatalog = catalog
         do {
-            let downloaded = try await store.fetch(repository: requestedRepository)
+            let downloaded = try await fetch(requestedRepository)
             guard repository.trimmingCharacters(in: .whitespacesAndNewlines) == requestedRepository, catalog == startingCatalog else {
                 log("동기화 중 로컬 데이터 또는 저장소 설정이 변경되어 응답을 적용하지 않았습니다.")
                 return
@@ -165,16 +178,24 @@ final class PlistWorkspaceModel {
                 log("원격 카탈로그가 비어 있어 로컬 검증 목록을 유지합니다.")
                 return
             }
-            try install(downloaded)
+            try downloaded.validate()
+            let local = catalog.entries.filter { pending.contains($0.id) && !downloaded.entries.contains($0) }
+            let protected = Set(local.map(\.id))
+            var merged = downloaded
+            merged.entries.removeAll { protected.contains($0.id) }
+            merged.entries += local
+            try install(merged, pending: protected)
+            if !local.isEmpty { log("미게시 로컬 검증 목록 \(local.count)개 유지") }
         }
         catch { log("동기화 실패: \(error.localizedDescription)", error: true) }
     }
 
-    func install(_ newCatalog: AdCatalog) throws {
+    func install(_ newCatalog: AdCatalog, pending next: Set<String> = []) throws {
         try newCatalog.validate()
         let before = Set(catalog.entries.flatMap(\.identifiers))
         let after = Set(newCatalog.entries.flatMap(\.identifiers))
-        try store.save(newCatalog)
+        try store.save(newCatalog, pending: next)
+        pending = next
         let unchanged = catalog == newCatalog
         catalog = newCatalog
         let available = Set(catalog.entries.map(\.id))
@@ -189,7 +210,10 @@ final class PlistWorkspaceModel {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try install(store.decode(Data(contentsOf: url))) }
+        do {
+            let imported = try store.decode(Data(contentsOf: url))
+            try install(imported, pending: Set(imported.entries.map(\.id)))
+        }
         catch { log("카탈로그 가져오기 실패: \(error.localizedDescription)", error: true) }
     }
 
@@ -214,7 +238,7 @@ final class PlistWorkspaceModel {
         updated.version = date
         updated.entries.removeAll { $0.id == id }
         updated.entries.append(entry)
-        try install(updated)
+        try install(updated, pending: pending.union([id]))
         log("\(id) 사용자 검증 완료 · \(ids.count)개 ID 저장")
     }
 }
