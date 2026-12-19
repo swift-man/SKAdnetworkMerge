@@ -1,0 +1,60 @@
+import Foundation
+
+enum PlistEditError: LocalizedError {
+    case invalidRoot, invalidItems, changedOnDisk
+    var errorDescription: String? {
+        switch self {
+        case .invalidRoot: "최상위 값이 dictionary인 Info.plist 파일이 필요합니다."
+        case .invalidItems: "SKAdNetworkItems는 dictionary 배열이어야 합니다. 원본을 확인하세요."
+        case .changedOnDisk: "파일이 다른 앱에서 변경됐습니다. 다시 열어 변경사항을 확인하세요."
+        }
+    }
+}
+
+struct PlistDocument: Identifiable {
+    let id = UUID()
+    var url: URL?
+    var originalData: Data
+    var selectedSources: Set<String> = []
+    var mediation = "none"
+    private let root: [String: Any]
+    private let format: PropertyListSerialization.PropertyListFormat
+
+    init(data: Data, url: URL? = nil) throws {
+        var format = PropertyListSerialization.PropertyListFormat.xml
+        let value = try PropertyListSerialization.propertyList(from: data, options: [], format: &format)
+        guard let root = value as? [String: Any] else { throw PlistEditError.invalidRoot }
+        if let items = root["SKAdNetworkItems"], !(items is [[String: Any]]) {
+            throw PlistEditError.invalidItems
+        }
+        self.root = root
+        self.format = format
+        self.originalData = data
+        self.url = url
+    }
+
+    var title: String { url?.lastPathComponent ?? "새 Info.plist" }
+    var existingItems: [[String: Any]] { root["SKAdNetworkItems"] as? [[String: Any]] ?? [] }
+    var existingIDs: [String] { existingItems.compactMap { $0["SKAdNetworkIdentifier"] as? String } }
+    var duplicateCount: Int { existingIDs.count - Set(existingIDs).count }
+
+    func additions(for identifiers: [String]) -> [String] {
+        Set(identifiers).subtracting(Set(existingIDs)).sorted()
+    }
+
+    func output(for identifiers: [String], xmlPreview: Bool = false) throws -> Data {
+        let added = additions(for: identifiers)
+        // Preserve original bytes when no edit is needed; serialization otherwise preserves plist values.
+        if added.isEmpty && !xmlPreview { return originalData }
+        var result = root
+        if !added.isEmpty {
+            result["SKAdNetworkItems"] = existingItems + added.map { ["SKAdNetworkIdentifier": $0] }
+        }
+        return try PropertyListSerialization.data(fromPropertyList: result, format: xmlPreview ? .xml : format, options: 0)
+    }
+
+    func preview(for identifiers: [String]) -> String {
+        guard let data = try? output(for: identifiers, xmlPreview: true) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+}

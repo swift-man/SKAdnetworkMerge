@@ -1,0 +1,13 @@
+[
+  {"id":"admob","name":"애드몹","sourceURL":"https://developers.google.com/admob/ios/quick-start","downloadURL":"https://developers.google.com/admob/ios/quick-start","format":"html"},
+  {"id":"applovin","name":"앱러빈","sourceURL":"https://developers.applovin.com/en/max/ios/overview/skadnetwork/","downloadURL":"https://skadnetwork-ids.applovin.com/v1/skadnetworkids.json","format":"json"},
+  {"id":"unity-ads","name":"유니티애즈","sourceURL":"https://docs.unity.com/en-us/grow/ads/ios-sdk/ios14/configure-ad-network-ids","downloadURL":"https://skan.mz.unity3d.com/v3/partner/skadnetworks.plist.json","format":"json"},
+  {"id":"pangle","name":"팽글","sourceURL":"https://www.pangleglobal.com/integration/ios14-readiness","format":"manual"},
+  {"id":"mintegral","name":"민테그럴","sourceURL":"https://dev.mintegral.com/doc/index.html?file=sdk-m_sdk-ios&lang=en","format":"manual"},
+  {"id":"meta","name":"메타","sourceURL":"https://developers.facebook.com/docs/audience-network/guides/SKAdNetwork","format":"manual"},
+  {"id":"admob-mediation","name":"AdMob Mediation","sourceURL":"https://developers.google.com/admob/ios/mediation","format":"manual"},
+  {"id":"max","name":"MAX","sourceURL":"https://developers.applovin.com/en/max/ios/overview/skadnetwork/","format":"manual"},
+  {"id":"levelplay","name":"LevelPlay","sourceURL":"https://docs.unity.com/grow/levelplay","format":"manual"},
+  {"id":"fairbid","name":"FairBid","sourceURL":"https://developer.digitalturbine.com/hc/en-us/categories/360002426798-FairBid","format":"manual"},
+  {"id":"topon","name":"TopOn","sourceURL":"https://help.toponad.net/","format":"manual"}
+]

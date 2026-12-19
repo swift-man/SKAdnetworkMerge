@@ -1,0 +1,40 @@
+name: Collect SKAdNetwork candidates
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 1 * * *'
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: collect-catalog
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p 'test_*.py'
+      - run: python scripts/collect_catalog.py
+      - name: Open or update review PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain -- candidates/)" ]; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          branch=codex/update-skadnetwork-candidates
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo 'An existing candidate branch requires review; leaving it unchanged.'
+            exit 0
+          fi
+          git switch -c "$branch"
+          git add candidates/
+          git commit -m 'docs: update SKAdNetwork candidate lists'
+          git push -u origin "$branch"
+          gh pr create --title 'docs: update SKAdNetwork candidate lists' --body-file .github/catalog-pr-body.md

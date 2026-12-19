@@ -1,0 +1,111 @@
+"""Collect candidate IDs. Never promote unreviewed data to catalog.json."""
+import argparse
+import datetime
+import html
+import json
+from pathlib import Path
+import re
+import sys
+import urllib.request
+
+ID = re.compile(r"(?<![A-Za-z0-9])([a-z0-9]{10}\.skadnetwork)(?![A-Za-z0-9])", re.I)
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def extract_ids(payload, source_format):
+    if source_format == "json":
+        value = json.loads(payload)
+
+        def strings(node):
+            if isinstance(node, str):
+                yield node
+            elif isinstance(node, dict):
+                for child in node.values():
+                    yield from strings(child)
+            elif isinstance(node, list):
+                for child in node:
+                    yield from strings(child)
+
+        text = "\n".join(strings(value))
+    elif source_format == "html":
+        # Only inspect code examples that explicitly contain the SKAdNetwork array.
+        blocks = re.findall(r"<pre\b[^>]*>(.*?)</pre>", payload, re.S | re.I)
+        decoded = [html.unescape(re.sub(r"<[^>]+>", "", block)) for block in blocks]
+        text = "\n".join(block for block in decoded if "SKAdNetworkItems" in block)
+    else:
+        raise ValueError("Unsupported collection format")
+    ids = sorted({match.lower() for match in ID.findall(text)})
+    if not ids:
+        raise ValueError("No IDs found; retaining prior data")
+    return ids
+
+
+def fetch(source):
+    request = urllib.request.Request(source["downloadURL"], headers={"User-Agent": "SKANMerge/1.0"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        data = response.read(5_000_001)
+    if len(data) > 5_000_000:
+        raise ValueError("Source exceeds 5MB")
+    return extract_ids(data.decode("utf-8"), source["format"])
+
+
+def collect(root=ROOT):
+    sources = json.loads((root / "sources.json").read_text())
+    catalog = json.loads((root / "catalog.json").read_text())
+    baseline = {entry["id"]: entry for entry in catalog["entries"]}
+    failures = []
+    for source in sources:
+        if source["format"] == "manual":
+            print(f"{source['id']}: manual review required")
+            continue
+        try:
+            ids = fetch(source)
+            path = root / "candidates" / f"{source['id']}.json"
+            old_candidate = json.loads(path.read_text()) if path.exists() else None
+            candidate = {"id": source["id"], "sourceURL": source["sourceURL"], "identifiers": ids}
+            old_ids = set(baseline.get(source["id"], {}).get("identifiers", []))
+            print(f"{source['id']}: {len(ids)} IDs, +{len(set(ids) - old_ids)} / -{len(old_ids - set(ids))}")
+            if old_candidate and all(old_candidate.get(key) == value for key, value in candidate.items()):
+                continue
+            if old_ids == set(ids) and not old_candidate:
+                continue
+            candidate["collectedAt"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(candidate, ensure_ascii=False, indent=2) + "\n")
+        except Exception as error:
+            failures.append(source["id"])
+            print(f"{source['id']}: {error}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+def approve(source_id, root=ROOT):
+    sources = json.loads((root / "sources.json").read_text())
+    source = next((item for item in sources if item["id"] == source_id), None)
+    if source is None:
+        raise ValueError("Unknown source")
+    candidate = json.loads((root / "candidates" / f"{source_id}.json").read_text())
+    ids = candidate["identifiers"]
+    if candidate["id"] != source_id or not ids or not all(ID.fullmatch(value) for value in ids):
+        raise ValueError("Invalid candidate")
+    catalog = json.loads((root / "catalog.json").read_text())
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    entry = {"id": source_id, "sourceURL": candidate["sourceURL"], "verifiedAt": now, "identifiers": sorted(set(ids))}
+    catalog["entries"] = [item for item in catalog["entries"] if item["id"] != source_id] + [entry]
+    catalog["version"] = now
+    (root / "catalog.json").write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")
+    docs = root / "vendors"
+    docs.mkdir(exist_ok=True)
+    (docs / f"{source['name']}.md").write_text(
+        f"# {source['name']}\n\n출처: {entry['sourceURL']}\n\n검증일: {now}\n\n"
+        + "```text\n" + "\n".join(entry["identifiers"]) + "\n```\n"
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--approve", metavar="SOURCE_ID", help="Explicitly confirm a reviewed candidate")
+    args = parser.parse_args()
+    if args.approve:
+        approve(args.approve)
+    else:
+        sys.exit(collect())

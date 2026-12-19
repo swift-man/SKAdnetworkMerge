@@ -1,0 +1,52 @@
+import XCTest
+@testable import SKANMerge
+
+final class PlistWorkspaceTests: XCTestCase {
+    @MainActor
+    func testSelectionIsIndependentAndSavePreservesOriginalDuplicates() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original: [String: Any] = ["SKAdNetworkItems": [
+            ["SKAdNetworkIdentifier": "cstr6suwn9.skadnetwork", "Extra": "value"],
+            ["SKAdNetworkIdentifier": "cstr6suwn9.skadnetwork"]
+        ]]
+        let url = directory.appendingPathComponent("Info.plist")
+        try PropertyListSerialization.data(fromPropertyList: original, format: .xml, options: 0).write(to: url)
+        let model = PlistWorkspaceModel(store: CatalogStore(directory: directory.appendingPathComponent("cache")))
+        try model.install(AdCatalog(version: "test", entries: [
+            CatalogEntry(id: "admob", sourceURL: "https://example.com", verifiedAt: "2026-09-10T00:00:00Z", identifiers: ["cstr6suwn9.skadnetwork", "4dzt52r2t5.skadnetwork"])
+        ]))
+        model.open(url)
+        let first = try XCTUnwrap(model.current)
+        model.selectSource("admob", enabled: true)
+        XCTAssertEqual(model.additions(for: try XCTUnwrap(model.current)), ["4dzt52r2t5.skadnetwork"])
+        model.newFile()
+        XCTAssertEqual(model.current?.selectedSources, [])
+        model.selectedID = first.id
+        XCTAssertEqual(model.current?.selectedSources, ["admob"])
+        model.save()
+        let saved = try PlistDocument(data: Data(contentsOf: url))
+        XCTAssertEqual(saved.existingItems.count, 3)
+        XCTAssertEqual(saved.duplicateCount, 1)
+        XCTAssertEqual(model.current?.selectedSources, [])
+        XCTAssertTrue(model.logs.last?.message.contains("저장 완료") == true)
+    }
+
+    @MainActor
+    func testExternalChangesAreNotOverwritten() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("Info.plist")
+        let initial = try PropertyListSerialization.data(fromPropertyList: ["Name": "old"], format: .xml, options: 0)
+        try initial.write(to: url)
+        let model = PlistWorkspaceModel(store: CatalogStore(directory: directory.appendingPathComponent("cache")))
+        model.open(url)
+        let external = try PropertyListSerialization.data(fromPropertyList: ["Name": "external"], format: .xml, options: 0)
+        try external.write(to: url)
+        model.save()
+        XCTAssertEqual(try Data(contentsOf: url), external)
+        XCTAssertEqual(model.logs.last?.isError, true)
+    }
+}
