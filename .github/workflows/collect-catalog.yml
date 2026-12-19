@@ -33,14 +33,23 @@ jobs:
           open=$(gh pr list --base "$BASE" --state open --limit 1000 --json headRefName --jq '[.[] | select(.headRefName | startswith("codex/update-skadnetwork-candidates"))] | length')
           if [ "$open" != 0 ]; then exit 0; fi
 
+          batch_for() {
+            python -c 'import sys; from pathlib import Path; from scripts.collect_catalog import candidate_batch; print(candidate_batch(Path(sys.argv[1]).glob("*.json")))' "$1"
+          }
+          batch=$(batch_for candidates)
+
           # Recover orphan pushes, including the original fixed branch.
           for ref in $(git for-each-ref --format='%(refname:short)' "refs/remotes/origin/$prefix" "refs/remotes/origin/$prefix-*"); do
             branch=${ref#origin/}
             tip=$(git rev-parse "$ref")
             state=$(gh pr list --head "$branch" --base "$BASE" --state all --json headRefOid,state --jq ".[] | select(.headRefOid == \"$tip\") | .state")
-            if [ "$state" = CLOSED ] && git diff --quiet "$ref" -- candidates/; then
-              echo "::warning::Candidate review closed without merging."
-              exit 0
+            if [ "$state" = CLOSED ] && [ "$branch" = "$prefix" ]; then
+              snapshot=$(mktemp -d)
+              git archive "$ref" candidates/ | tar -x -C "$snapshot"
+              if [ "$(batch_for "$snapshot/candidates")" = "$batch" ]; then
+                echo "::warning::Candidate review closed without merging."
+                exit 0
+              fi
             fi
             if [ -n "$state" ] || git merge-base --is-ancestor "$ref" HEAD; then continue; fi
             if git diff --quiet HEAD "$ref" -- candidates/; then continue; fi
@@ -55,14 +64,20 @@ jobs:
 
           git add -- 'candidates/*.json'
           if git diff --cached --quiet; then exit 0; fi
-          # Ignore timestamps so a rejected batch stays closed across scheduled runs.
-          batch=$(python -c 'from scripts.collect_catalog import candidate_batch, ROOT; print(candidate_batch((ROOT / "candidates").glob("*.json")))')
           branch="$prefix-$batch"
-          prior=$(gh pr list --head "$branch" --base "$BASE" --state all --json number --jq length)
-          if [ "$prior" != 0 ]; then
-            echo "::warning::This candidate batch was already reviewed."
-            exit 0
-          fi
+          # Revisit previously merged batches under a new branch name.
+          attempt=0
+          while true; do
+            prior=$(gh pr list --head "$branch" --base "$BASE" --state all --limit 1 --json state --jq '.[0].state // empty')
+            case "$prior" in
+              "") break ;;
+              MERGED)
+                attempt=$((attempt + 1))
+                branch="$prefix-$batch-$attempt"
+                ;;
+              *) echo "::warning::Candidate review open or rejected."; exit 0 ;;
+            esac
+          done
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$branch"

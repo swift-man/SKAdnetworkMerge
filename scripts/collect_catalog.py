@@ -55,22 +55,48 @@ def fetch(source):
 def candidate_batch(paths):
     rows = []
     for path in sorted(paths):
-        row = json.loads(path.read_text())
+        row = json.loads(path.read_text(encoding="utf-8"))
         row.pop("collectedAt", None)
         rows.append(row)
     return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:20]
 
 
 def write_candidate(path, candidate):
-    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
-        temporary = Path(directory) / path.name
-        temporary.write_text(json.dumps(candidate, ensure_ascii=False, indent=2) + "\n")
-        temporary.replace(path)
+    replace_files({path: json.dumps(candidate, ensure_ascii=False, indent=2) + "\n"})
+
+
+def replace_files(files):
+    # Stage on the same filesystem. Publish the catalog last, restoring earlier
+    # replacements on a write error. A process crash still requires git recovery.
+    parent = next(iter(files)).parent
+    with tempfile.TemporaryDirectory(dir=parent) as directory:
+        staged = []
+        for index, (path, text) in enumerate(files.items()):
+            temporary = Path(directory) / str(index)
+            temporary.write_text(text, encoding="utf-8")
+            backup = None
+            if path.exists():
+                backup = temporary.with_suffix(".old")
+                backup.write_bytes(path.read_bytes())
+            staged.append((path, temporary, backup))
+        published = []
+        try:
+            for path, temporary, backup in staged:
+                temporary.replace(path)
+                published.append((path, backup))
+        except OSError:
+            for path, backup in reversed(published):
+                if backup is None:
+                    path.unlink()
+                else:
+                    backup.replace(path)
+            raise
+
 
 
 def collect(root=ROOT):
-    sources = json.loads((root / "sources.json").read_text())
-    catalog = json.loads((root / "catalog.json").read_text())
+    sources = json.loads((root / "sources.json").read_text(encoding="utf-8"))
+    catalog = json.loads((root / "catalog.json").read_text(encoding="utf-8"))
     baseline = {entry["id"]: entry for entry in catalog["entries"]}
     failures = []
     for source in sources:
@@ -80,7 +106,7 @@ def collect(root=ROOT):
         try:
             ids = fetch(source)
             path = root / "candidates" / f"{source['id']}.json"
-            old_candidate = json.loads(path.read_text()) if path.exists() else None
+            old_candidate = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
             candidate = {"id": source["id"], "sourceURL": source["sourceURL"], "identifiers": ids}
             old_ids = set(baseline.get(source["id"], {}).get("identifiers", []))
             print(f"{source['id']}: {len(ids)} IDs, +{len(set(ids) - old_ids)} / -{len(old_ids - set(ids))}")
@@ -98,29 +124,34 @@ def collect(root=ROOT):
 
 
 def approve(source_id, root=ROOT):
-    sources = json.loads((root / "sources.json").read_text())
+    sources = json.loads((root / "sources.json").read_text(encoding="utf-8"))
     source = next((item for item in sources if item["id"] == source_id), None)
     if source is None:
         raise ValueError("Unknown source")
-    candidate = json.loads((root / "candidates" / f"{source_id}.json").read_text())
+    candidate = json.loads((root / "candidates" / f"{source_id}.json").read_text(encoding="utf-8"))
     location = urlsplit(candidate["sourceURL"])
     if location.scheme != "https" or not location.hostname:
         raise ValueError("Expected HTTPS source")
+    if location.hostname != urlsplit(source["sourceURL"]).hostname:
+        raise ValueError("Unexpected source host")
     ids = candidate["identifiers"]
     if candidate["id"] != source_id or not ids or not all(ID.fullmatch(value) for value in ids):
         raise ValueError("Invalid candidate")
-    catalog = json.loads((root / "catalog.json").read_text())
+    catalog = json.loads((root / "catalog.json").read_text(encoding="utf-8"))
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     entry = {"id": source_id, "sourceURL": candidate["sourceURL"], "verifiedAt": now, "identifiers": sorted({value.lower() for value in ids})}
     catalog["entries"] = [item for item in catalog["entries"] if item["id"] != source_id] + [entry]
     catalog["version"] = now
-    (root / "catalog.json").write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n")
     docs = root / "vendors"
     docs.mkdir(exist_ok=True)
-    (docs / f"{source['name']}.md").write_text(
+    document = (
         f"# {source['name']}\n\n출처: {entry['sourceURL']}\n\n검증일: {now}\n\n"
         + "```text\n" + "\n".join(entry["identifiers"]) + "\n```\n"
     )
+    replace_files({
+        docs / f"{source['name']}.md": document,
+        root / "catalog.json": json.dumps(catalog, ensure_ascii=False, indent=2) + "\n",
+    })
 
 
 if __name__ == "__main__":
