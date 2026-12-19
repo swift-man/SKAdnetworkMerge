@@ -15,6 +15,7 @@ struct CatalogManagerView: View {
     @State private var loadedURL = ""
     @State private var conflict = false
     @State private var pendingSource: String?
+    @State private var pendingFetch: AdService?
     private var hasEdits: Bool { input != loadedInput || sourceURL != loadedURL }
     private var sourceSelection: Binding<String> {
         Binding(get: { sourceID }, set: { next in
@@ -50,7 +51,10 @@ struct CatalogManagerView: View {
                 if let service = AdService.all.first(where: { $0.id == sourceID }) {
                     Link("연동 문서 열기 ↗", destination: URL(string: service.sourceURL)!)
                     if service.downloadURL != nil {
-                        Button(fetching ? "수집 중…" : "공식 JSON 수집") { Task { await fetch(service) } }.disabled(fetching)
+                        Button(fetching ? "수집 중…" : "공식 JSON 수집") {
+                            if hasEdits { pendingFetch = service }
+                            else { startFetch(service) }
+                        }.disabled(fetching)
                     }
                 }
                 Spacer()
@@ -97,6 +101,15 @@ struct CatalogManagerView: View {
                 Button("계속 편집", role: .cancel) {}
                 Button("버리고 전환", role: .destructive) { sourceID = next }
             }
+            .alert("편집 중인 목록과 출처 URL을 공식 데이터로 교체할까요?", isPresented: Binding(
+                get: { pendingFetch != nil },
+                set: { if !$0 { pendingFetch = nil } }
+            ), presenting: pendingFetch) { service in
+                Button("계속 편집", role: .cancel) {}
+                Button("수집 후 교체", role: .destructive) { startFetch(service) }
+            } message: { _ in
+                Text("공식 JSON 수집에 성공하면 등록하지 않은 입력이 사라집니다.")
+            }
             .alert("검토 중인 업체의 목록이 갱신됐습니다", isPresented: $conflict) {
                 Button("입력 유지", role: .cancel) {
                     baseline = currentEntry
@@ -141,10 +154,15 @@ struct CatalogManagerView: View {
         loadedURL = sourceURL
     }
 
-    private func fetch(_ service: AdService) async {
-        guard let address = service.downloadURL, let url = URL(string: address) else { return }
+    private func startFetch(_ service: AdService) {
+        guard !fetching, service.id == sourceID,
+              let address = service.downloadURL, let url = URL(string: address) else { return }
         let initial = currentEntry
         fetching = true
+        Task { await fetch(service, url: url, initial: initial) }
+    }
+
+    private func fetch(_ service: AdService, url: URL, initial: CatalogEntry?) async {
         defer { fetching = false }
         do {
             let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 30))
@@ -155,7 +173,7 @@ struct CatalogManagerView: View {
             _ = try JSONSerialization.jsonObject(with: data)
             let text = String(decoding: data, as: UTF8.self)
             guard !SKAdNetworkIdentifierExtractor().extract(from: text).isEmpty else { throw CatalogError.invalid }
-            guard initial == currentEntry else { return }
+            guard service.id == sourceID, initial == currentEntry else { return }
             errorMessage = "공식 JSON 수집 완료. 목록을 검토하세요."
             input = text
             sourceURL = service.sourceURL
