@@ -2,6 +2,16 @@ import XCTest
 @testable import SKANMerge
 
 final class SKAdNetworkMergerTests: XCTestCase {
+    func testCommentsAndSentencePunctuation() {
+        let extractor = SKAdNetworkIdentifierExtractor()
+        let id = "cstr6suwn9.skadnetwork"
+        let comment = "<!--\n<string>4dzt52r2t5.skadnetwork</string>\n-->"
+        XCTAssertEqual(extractor.extract(from: comment), [])
+        XCTAssertEqual(extractor.extract(from: "\(comment)<string>\(id)</string>"), [id])
+        XCTAssertEqual(extractor.extract(from: "\(id). \(id): 설명 \(id).invalid"), [id, id])
+        XCTAssertEqual(extractor.extract(from: "<string>\(id).</string>"), [])
+    }
+
     func testRejectsPartialIdentifiersAcrossFormats() {
         let id = "cstr6suwn9.skadnetwork"
         let extractor = SKAdNetworkIdentifierExtractor()

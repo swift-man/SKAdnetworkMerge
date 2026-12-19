@@ -1,4 +1,5 @@
 import unittest
+from concurrent.futures import ProcessPoolExecutor
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,29 @@ from collect_catalog import approve, extract_ids, write_candidate, candidate_bat
 
 
 class CollectorTests(unittest.TestCase):
+    def test_concurrent_approvals_keep_both_entries(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "candidates").mkdir()
+            sources = [{"name": name, "id": name, "sourceURL": "https://example.com"}
+                       for name in ("admob", "applovin")]
+            (root / "sources.json").write_text(json.dumps(sources))
+            (root / "catalog.json").write_text('{"entries":[]}')
+            for source in sources:
+                write_candidate(root / "candidates" / (source["id"] + ".json"),
+                                dict(source, identifiers=["cstr6suwn9.skadnetwork"]))
+            with ProcessPoolExecutor(max_workers=2) as pool:
+                tasks = [pool.submit(approve, source["id"], root) for source in sources]
+                for task in tasks:
+                    task.result(timeout=30)
+            catalog = json.loads((root / "catalog.json").read_text())
+            self.assertEqual(sorted(row["id"] for row in catalog["entries"]), ["admob", "applovin"])
+
+    def test_xml_comments_excluded(self):
+        page = ("<pre>SKAdNetworkItems &lt;!--\n&lt;string&gt;4dzt52r2t5.skadnetwork&lt;/string&gt;\n--&gt;"
+                "&lt;string&gt;cstr6suwn9.skadnetwork&lt;/string&gt;</pre>")
+        self.assertEqual(extract_ids(page, "html"), ["cstr6suwn9.skadnetwork"])
+
     def test_batch_tracks_content_only(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "admob.json"

@@ -3,18 +3,22 @@ import Foundation
 struct SKAdNetworkIdentifierExtractor {
     // Consume complete XML string elements before scanning surrounding plain text.
     private static let tokens = try! NSRegularExpression(
-        pattern: #"(?is)<string(?:\s[^>]*)?>(.*?)</string\s*>|(?<![^\s,;:"'()\[\]{}<>])([a-z0-9]+\.skadnetwork)(?=$|[\s,;"'()\[\]{}<>])"#
+        pattern: #"(?is)<string(?:\s[^>]*)?>(.*?)</string\s*>|(?<![^\s,;:"'()\[\]{}<>])([a-z0-9]+\.skadnetwork)(?=$|[\s,;"'()\[\]{}<>]|[.:](?=\s|$))"#
     )
 
     func extract(from rawText: String) -> [String] {
         if let json = try? JSONSerialization.jsonObject(with: Data(rawText.utf8), options: .fragmentsAllowed) {
             return identifiers(in: json)
         }
-        let range = NSRange(rawText.startIndex..., in: rawText)
-        return Self.tokens.matches(in: rawText, range: range).compactMap { match in
+        // Mixed snippets may contain several roots or prose alongside XML.
+        let text = rawText.replacingOccurrences(
+            of: #"(?s)<!--.*?(?:-->|\z)"#, with: " ", options: .regularExpression
+        )
+        let range = NSRange(text.startIndex..., in: text)
+        return Self.tokens.matches(in: text, range: range).compactMap { match in
             let group = match.range(at: 1).location == NSNotFound ? 2 : 1
-            guard let range = Range(match.range(at: group), in: rawText) else { return nil }
-            return completeValue(String(rawText[range]))
+            guard let range = Range(match.range(at: group), in: text) else { return nil }
+            return completeValue(String(text[range]))
         }
     }
 

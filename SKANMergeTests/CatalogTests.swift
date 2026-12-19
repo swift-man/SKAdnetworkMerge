@@ -21,7 +21,13 @@ final class CatalogTests: XCTestCase {
         let remote = AdCatalog(version: "2", entries: [entry("admob", identifiers: ["4dzt52r2t5.skadnetwork"])])
         await model.sync { _ in remote }
         XCTAssertEqual(model.catalog.entries, approved.entries)
-        await model.sync { _ in approved }
+        let otherSource = AdCatalog(version: "3", entries: [entry("admob", identifiers: [local])])
+        await model.sync { _ in otherSource }
+        XCTAssertEqual(try store.loadCache().pending, ["admob"])
+        var published = approved
+        published.entries[0].verifiedAt = "2025-01-01T00:00:00Z"
+        await model.sync { _ in published }
+        XCTAssertEqual(model.catalog, published)
         XCTAssertTrue(try store.loadCache().pending.isEmpty)
         await model.sync { _ in remote }
         XCTAssertEqual(model.catalog, remote)

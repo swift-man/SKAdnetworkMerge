@@ -4,3 +4,5 @@ xcuserdata/
 *.xcuserstate
 __pycache__/
 .build/
+.skan-stage-*/
+/.skan-approval.lock

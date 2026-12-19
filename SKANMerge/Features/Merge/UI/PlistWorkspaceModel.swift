@@ -179,7 +179,12 @@ final class PlistWorkspaceModel {
                 return
             }
             try downloaded.validate()
-            let local = catalog.entries.filter { pending.contains($0.id) && !downloaded.entries.contains($0) }
+            let local = catalog.entries.filter { entry in
+                pending.contains(entry.id) && !downloaded.entries.contains { remote in
+                    remote.id == entry.id && remote.sourceURL == entry.sourceURL &&
+                        Set(remote.identifiers) == Set(entry.identifiers)
+                }
+            }
             let protected = Set(local.map(\.id))
             var merged = downloaded
             merged.entries.removeAll { protected.contains($0.id) }

@@ -1,6 +1,7 @@
 """Collect candidate IDs. Never promote unreviewed data to catalog.json."""
 import argparse
 import datetime
+import fcntl
 import html
 import hashlib
 import json
@@ -36,6 +37,7 @@ def extract_ids(payload, source_format):
         decoded = [html.unescape(re.sub(r"<[^>]+>", "", block)) for block in blocks]
         values = []
         for block in decoded:
+            block = re.sub(r"<!--.*?(?:-->|\Z)", " ", block, flags=re.S)
             if "SKAdNetworkItems" not in block:
                 continue
             elements = re.findall(r"<string\b[^>]*>(.*?)</string\s*>", block, re.S | re.I)
@@ -77,7 +79,7 @@ def replace_files(files):
     # Stage on the same filesystem. Publish the catalog last, restoring earlier
     # replacements on a write error. A process crash still requires git recovery.
     parent = next(iter(files)).parent
-    with tempfile.TemporaryDirectory(dir=parent) as directory:
+    with tempfile.TemporaryDirectory(dir=parent, prefix=".skan-stage-") as directory:
         staged = []
         for index, (path, text) in enumerate(files.items()):
             temporary = Path(directory) / str(index)
@@ -132,6 +134,13 @@ def collect(root=ROOT):
 
 
 def approve(source_id, root=ROOT):
+    # Lock a stable inode: the catalog itself is replaced during publication.
+    with (root / ".skan-approval.lock").open("a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _approve_locked(source_id, root)
+
+
+def _approve_locked(source_id, root):
     sources = json.loads((root / "sources.json").read_text(encoding="utf-8"))
     source = next((item for item in sources if item["id"] == source_id), None)
     if source is None:
