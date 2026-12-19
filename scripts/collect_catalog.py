@@ -11,7 +11,7 @@ import tempfile
 import urllib.request
 from urllib.parse import urlsplit
 
-ID = re.compile(r"(?<![A-Za-z0-9])([a-z0-9]{10}\.skadnetwork)(?![A-Za-z0-9])", re.I | re.ASCII)
+ID = re.compile(r"[a-z0-9]{10}\.skadnetwork", re.I | re.ASCII)
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -29,15 +29,23 @@ def extract_ids(payload, source_format):
                 for child in node:
                     yield from strings(child)
 
-        text = "\n".join(strings(value))
+        values = strings(value)
     elif source_format == "html":
         # Only inspect code examples that explicitly contain the SKAdNetwork array.
         blocks = re.findall(r"<pre\b[^>]*>(.*?)</pre>", payload, re.S | re.I)
         decoded = [html.unescape(re.sub(r"<[^>]+>", "", block)) for block in blocks]
-        text = "\n".join(block for block in decoded if "SKAdNetworkItems" in block)
+        values = []
+        for block in decoded:
+            if "SKAdNetworkItems" not in block:
+                continue
+            elements = re.findall(r"<string\b[^>]*>(.*?)</string\s*>", block, re.S | re.I)
+            if elements:
+                values.extend(elements)
+            elif "<string" not in block.lower():
+                values.extend(re.split(r"[\s,;<>]+", block))
     else:
         raise ValueError("Unsupported collection format")
-    ids = sorted({match.lower() for match in ID.findall(text)})
+    ids = sorted({value.strip().lower() for value in values if ID.fullmatch(value.strip())})
     if not ids:
         raise ValueError("No IDs found; retaining prior data")
     return ids

@@ -38,13 +38,14 @@ jobs:
           }
           batch=$(batch_for candidates)
 
+          snapshot=$(mktemp -d)
+          trap 'rm -rf -- "$snapshot"' EXIT
           # Recover orphan pushes, including the original fixed branch.
           for ref in $(git for-each-ref --format='%(refname:short)' "refs/remotes/origin/$prefix" "refs/remotes/origin/$prefix-*"); do
             branch=${ref#origin/}
             tip=$(git rev-parse "$ref")
-            state=$(gh pr list --head "$branch" --base "$BASE" --state all --json headRefOid,state --jq ".[] | select(.headRefOid == \"$tip\") | .state")
+            state=$(gh pr list --head "$branch" --base "$BASE" --state all --json headRefOid,state --jq "[.[] | select(.headRefOid == \"$tip\") | .state] | if index(\"MERGED\") then \"MERGED\" elif index(\"OPEN\") then \"OPEN\" else .[0] // empty end")
             if [ "$state" = CLOSED ] && [ "$branch" = "$prefix" ]; then
-              snapshot=$(mktemp -d)
               git archive "$ref" candidates/ | tar -x -C "$snapshot"
               if [ "$(batch_for "$snapshot/candidates")" = "$batch" ]; then
                 echo "::warning::Candidate review closed without merging."

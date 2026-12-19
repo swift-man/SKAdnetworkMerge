@@ -4,7 +4,12 @@ import Observation
 @MainActor
 @Observable
 final class MergeWorkspaceViewModel {
-    var tabs: [MergeInputTab]
+    var tabs: [MergeInputTab] {
+        didSet { refresh() }
+    }
+    private(set) var mergedResult = MergedSKAdNetworkItems(identifiers: [])
+    private var counts: [MergeInputTab.ID: Int] = [:]
+    @ObservationIgnored private var cache: [MergeInputTab.ID: (text: String, ids: [String])] = [:]
     var selectedTabID: MergeInputTab.ID?
     var copyFeedbackMessage = ""
 
@@ -25,10 +30,21 @@ final class MergeWorkspaceViewModel {
         let resolvedTabs = initialTabs.isEmpty ? [MergeInputTab(title: "입력 1")] : initialTabs
         self.tabs = resolvedTabs
         self.selectedTabID = resolvedTabs.first?.id
+        refresh()
     }
 
-    var mergedResult: MergedSKAdNetworkItems {
-        merger.merge(snippets: tabs.map(\.text))
+    private func refresh() {
+        var updated: [MergeInputTab.ID: (text: String, ids: [String])] = [:]
+        for tab in tabs {
+            if let saved = cache[tab.id], saved.text == tab.text {
+                updated[tab.id] = saved
+            } else {
+                updated[tab.id] = (tab.text, merger.merge(snippets: [tab.text]).identifiers)
+            }
+        }
+        cache = updated
+        counts = updated.mapValues { $0.ids.count }
+        mergedResult = MergedSKAdNetworkItems(identifiers: Set(updated.values.flatMap { $0.ids }).sorted())
     }
 
     var hasMergedIdentifiers: Bool {
@@ -76,10 +92,6 @@ final class MergeWorkspaceViewModel {
     }
 
     func identifierCount(for tabID: MergeInputTab.ID) -> Int {
-        guard let tab = tabs.first(where: { $0.id == tabID }) else {
-            return 0
-        }
-
-        return merger.merge(snippets: [tab.text]).identifiers.count
+        counts[tabID] ?? 0
     }
 }

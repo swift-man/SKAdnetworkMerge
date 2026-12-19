@@ -1,19 +1,35 @@
 import Foundation
 
 struct SKAdNetworkIdentifierExtractor {
-    private let expression = try! NSRegularExpression(
-        pattern: #"(?i)(?<![A-Za-z0-9])([A-Za-z0-9]+\.skadnetwork)(?![A-Za-z0-9])"#
+    // Consume complete XML string elements before scanning surrounding plain text.
+    private static let tokens = try! NSRegularExpression(
+        pattern: #"(?is)<string(?:\s[^>]*)?>(.*?)</string\s*>|(?<![^\s,;:"'()\[\]{}<>])([a-z0-9]+\.skadnetwork)(?=$|[\s,;"'()\[\]{}<>])"#
     )
 
     func extract(from rawText: String) -> [String] {
-        let range = NSRange(rawText.startIndex..<rawText.endIndex, in: rawText)
-
-        return expression.matches(in: rawText, range: range).compactMap { match in
-            guard let identifierRange = Range(match.range(at: 1), in: rawText) else {
-                return nil
-            }
-
-            return String(rawText[identifierRange]).lowercased()
+        if let json = try? JSONSerialization.jsonObject(with: Data(rawText.utf8), options: .fragmentsAllowed) {
+            return identifiers(in: json)
         }
+        let range = NSRange(rawText.startIndex..., in: rawText)
+        return Self.tokens.matches(in: rawText, range: range).compactMap { match in
+            let group = match.range(at: 1).location == NSNotFound ? 2 : 1
+            guard let range = Range(match.range(at: group), in: rawText) else { return nil }
+            return completeValue(String(rawText[range]))
+        }
+    }
+
+    private func completeValue(_ value: String) -> String? {
+        let id = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard id.range(of: #"\A[a-z0-9]+\.skadnetwork\z"#, options: .regularExpression) != nil else { return nil }
+        return id
+    }
+
+    private func identifiers(in value: Any) -> [String] {
+        if let text = value as? String { return completeValue(text).map { [$0] } ?? [] }
+        if let list = value as? [Any] { return list.flatMap { identifiers(in: $0) } }
+        if let object = value as? [String: Any] {
+            return object.keys.sorted().compactMap { object[$0] }.flatMap { identifiers(in: $0) }
+        }
+        return []
     }
 }

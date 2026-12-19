@@ -2,6 +2,30 @@ import XCTest
 @testable import SKANMerge
 
 final class SKAdNetworkMergerTests: XCTestCase {
+    func testRejectsPartialIdentifiersAcrossFormats() {
+        let id = "cstr6suwn9.skadnetwork"
+        let extractor = SKAdNetworkIdentifierExtractor()
+        for bad in ["\(id).invalid", "bad-\(id)", "\(id)_extra", "https://\(id)"] {
+            XCTAssertEqual(extractor.extract(from: "\(bad), \(id)"), [id])
+            XCTAssertEqual(extractor.extract(from: "<string>\(bad)</string><string>\(id)</string>"), [id])
+            XCTAssertEqual(extractor.extract(from: #"{"ids":["\#(bad)","\#(id)"]}"#), [id])
+        }
+    }
+
+    @MainActor
+    func testTabResultsFollowEditsAndRemoval() async {
+        let model = MergeWorkspaceViewModel()
+        model.tabs[0].text = "cstr6suwn9.skadnetwork"
+        model.addTab()
+        model.tabs[1].text = "cstr6suwn9.skadnetwork 4dzt52r2t5.skadnetwork"
+        let removed = model.tabs[1].id
+        XCTAssertEqual(model.identifierCount(for: removed), 2)
+        XCTAssertEqual(model.mergedResult.identifiers.count, 2)
+        model.removeSelectedTab()
+        XCTAssertEqual(model.identifierCount(for: removed), 0)
+        XCTAssertEqual(model.mergedResult.identifiers, ["cstr6suwn9.skadnetwork"])
+    }
+
     func testExtractorFindsIdentifiersInMixedText() {
         let rawText = """
         <string>cstr6suwn9.skadnetwork</string>

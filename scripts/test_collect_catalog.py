@@ -69,6 +69,14 @@ class CollectorTests(unittest.TestCase):
                 self.assertEqual(catalog.read_bytes(), b"original")
                 self.assertEqual(document.read_bytes() if document.exists() else None, previous)
 
+    def test_ignore_partial_identifiers(self):
+        valid = "cstr6suwn9.skadnetwork"
+        other = "4dzt52r2t5.skadnetwork"
+        values = [valid, other + ".invalid", "bad-" + other, other + "_extra", "url/" + other]
+        self.assertEqual(extract_ids(json.dumps(values), "json"), [valid])
+        xml = "".join(f"<string>{value}</string>" for value in values)
+        self.assertEqual(extract_ids(f"<pre>SKAdNetworkItems{xml.replace('<', '&lt;')}</pre>", "html"), [valid])
+
     def test_json_requires_valid_json_and_nonempty_ids(self):
         self.assertEqual(extract_ids('{"ids": ["CSTR6SUWN9.skadnetwork", "cstr6suwn9.skadnetwork"]}', "json"), ["cstr6suwn9.skadnetwork"])
         with self.assertRaises(ValueError):
