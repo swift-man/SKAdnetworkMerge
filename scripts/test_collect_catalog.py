@@ -2,10 +2,31 @@ import unittest
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from collect_catalog import approve, extract_ids
+from unittest.mock import patch
+from collect_catalog import approve, extract_ids, write_candidate, candidate_batch
 
 
 class CollectorTests(unittest.TestCase):
+    def test_batch_tracks_content_only(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "admob.json"
+            write_candidate(path, {"identifiers": ["a"], "collectedAt": "yesterday"})
+            batch = candidate_batch([path])
+            write_candidate(path, {"identifiers": ["a"], "collectedAt": "today"})
+            self.assertEqual(batch, candidate_batch([path]))
+            write_candidate(path, {"identifiers": ["b"]})
+            self.assertNotEqual(batch, candidate_batch([path]))
+
+    def test_failed_write_preserves_original(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "admob.json"
+            path.write_text("original")
+            with patch.object(Path, "replace", side_effect=OSError):
+                with self.assertRaises(OSError):
+                    write_candidate(path, {"id": "admob"})
+            self.assertEqual(path.read_text(), "original")
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
     def test_approval_requires_https_and_normalizes_ids(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)

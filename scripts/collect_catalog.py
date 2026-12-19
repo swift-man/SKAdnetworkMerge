@@ -2,10 +2,12 @@
 import argparse
 import datetime
 import html
+import hashlib
 import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 import urllib.request
 from urllib.parse import urlsplit
 
@@ -50,6 +52,22 @@ def fetch(source):
     return extract_ids(data.decode("utf-8"), source["format"])
 
 
+def candidate_batch(paths):
+    rows = []
+    for path in sorted(paths):
+        row = json.loads(path.read_text())
+        row.pop("collectedAt", None)
+        rows.append(row)
+    return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:20]
+
+
+def write_candidate(path, candidate):
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        temporary = Path(directory) / path.name
+        temporary.write_text(json.dumps(candidate, ensure_ascii=False, indent=2) + "\n")
+        temporary.replace(path)
+
+
 def collect(root=ROOT):
     sources = json.loads((root / "sources.json").read_text())
     catalog = json.loads((root / "catalog.json").read_text())
@@ -72,7 +90,7 @@ def collect(root=ROOT):
                 continue
             candidate["collectedAt"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(candidate, ensure_ascii=False, indent=2) + "\n")
+            write_candidate(path, candidate)
         except Exception as error:
             failures.append(source["id"])
             print(f"{source['id']}: {error}", file=sys.stderr)

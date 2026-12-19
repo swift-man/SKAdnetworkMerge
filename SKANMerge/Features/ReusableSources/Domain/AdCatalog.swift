@@ -38,6 +38,10 @@ struct AdCatalog: Codable, Equatable {
 
     static let empty = AdCatalog(version: "미동기화", entries: [])
 
+    static func validID(_ value: String) -> Bool {
+        value.range(of: #"\A[a-z0-9]{10}\.skadnetwork\z"#, options: .regularExpression) != nil
+    }
+
     func validate() throws {
         guard schemaVersion == 1, !version.isEmpty,
               Set(entries.map(\.id)).count == entries.count else { throw CatalogError.invalid }
@@ -47,7 +51,7 @@ struct AdCatalog: Codable, Equatable {
                   let url = URL(string: entry.sourceURL), url.scheme == "https", url.host != nil,
                   formatter.date(from: entry.verifiedAt) != nil,
                   !entry.identifiers.isEmpty,
-                  entry.identifiers.allSatisfy({ $0.range(of: "^[a-z0-9]{10}\\.skadnetwork$", options: .regularExpression) != nil })
+                  entry.identifiers.allSatisfy(Self.validID)
             else { throw CatalogError.invalid }
         }
     }
@@ -58,9 +62,11 @@ struct AdCatalog: Codable, Equatable {
 }
 
 enum CatalogError: LocalizedError {
+    case invalidIDs([String])
     case invalid, invalidRepository, http(Int), oversized
     var errorDescription: String? {
         switch self {
+        case .invalidIDs(let ids): "형식 오류 \(ids.count)개: \(ids.prefix(3).joined(separator: ", "))"
         case .invalid: "카탈로그 형식, 출처, 검증일 또는 ID가 올바르지 않습니다."
         case .invalidRepository: "GitHub 저장소를 owner/repo 형식으로 입력하세요."
         case .http(let code): "데이터 요청 실패 (HTTP \(code)). 마지막 검증 데이터를 유지합니다."

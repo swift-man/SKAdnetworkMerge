@@ -63,6 +63,16 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(try store.load(), catalog)
     }
 
+    func testRejectTrailingNewlineAndReportInvalidInput() throws {
+        let id = "cstr6suwn9.skadnetwork"
+        for suffix in ["\n", "\r\n", "\u{2028}"] {
+            let catalog = AdCatalog(version: "1", entries: [entry("admob", identifiers: [id + suffix])])
+            XCTAssertThrowsError(try catalog.validate())
+        }
+        XCTAssertFalse(AdCatalog.validID("short.skadnetwork"))
+        XCTAssertTrue(AdCatalog.validID(id))
+    }
+
     func testRepositoryURLRejectsPathsAndQueryInjection() throws {
         XCTAssertEqual(try CatalogStore.requestURL(repository: "swift-man/SKAdnetworkMerge").host, "api.github.com")
         for invalid in ["", "https://github.com/a/b", "a/b/c", "a/b?ref=other", "../.."] {

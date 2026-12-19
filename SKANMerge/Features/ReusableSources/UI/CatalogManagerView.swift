@@ -11,9 +11,14 @@ struct CatalogManagerView: View {
     @State private var fetching = false
 
     @State private var baseline: CatalogEntry?
+    @State private var loadedInput = ""
+    @State private var loadedURL = ""
+    @State private var conflict = false
     private var currentEntry: CatalogEntry? { model.catalog.entries.first { $0.id == sourceID } }
 
     var body: some View {
+        let ids = Set(SKAdNetworkIdentifierExtractor().extract(from: input))
+        let invalid = ids.filter { !AdCatalog.validID($0) }.sorted()
         VStack(alignment: .leading, spacing: 14) {
             HStack { Text("광고 데이터 관리").font(.title2); Spacer(); Button("닫기") { dismiss() } }
             HStack {
@@ -40,7 +45,11 @@ struct CatalogManagerView: View {
                     }
                 }
                 Spacer()
-                Text("추출 \(Set(SKAdNetworkIdentifierExtractor().extract(from: input)).count)개")
+                Text("유효 \(ids.count - invalid.count)개")
+                if !invalid.isEmpty {
+                    Text(CatalogError.invalidIDs(invalid).localizedDescription)
+                        .foregroundStyle(.orange).lineLimit(1).help(invalid.joined(separator: "\n"))
+                }
             }
             Text("공식 목록을 붙여넣거나 JSON을 수집한 뒤 검토하세요. 수집만으로 검증 완료가 되지는 않습니다.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -54,22 +63,46 @@ struct CatalogManagerView: View {
                 Spacer()
                 Button("검증 완료 · 등록") {
                     do {
-                        guard baseline == currentEntry else { loadSource(); return }
+                        guard baseline == currentEntry else { reconcile(); return }
                         try model.verifySource(id: sourceID, sourceURL: sourceURL, text: input)
                         baseline = currentEntry
+                        loadedInput = input
+                        loadedURL = sourceURL
                         errorMessage = "등록 완료"
                         reviewed = false
                     } catch { errorMessage = error.localizedDescription }
-                }.disabled(!reviewed || fetching || input.isEmpty)
+                }.disabled(!reviewed || fetching || ids.isEmpty || !invalid.isEmpty || conflict)
             }
         }.padding(24).frame(width: 740, height: 650)
             .onChange(of: sourceID) { loadSource() }
             .onChange(of: currentEntry) {
-                if baseline != currentEntry { loadSource() }
+                reconcile()
             }
             .onChange(of: input) { reviewed = false }
             .onChange(of: sourceURL) { reviewed = false }
             .onAppear { loadSource() }
+            .alert("검토 중인 업체의 목록이 갱신됐습니다", isPresented: $conflict) {
+                Button("입력 유지", role: .cancel) {
+                    baseline = currentEntry
+                    errorMessage = "입력을 유지했습니다. 최신 목록과 비교한 뒤 다시 검토하세요."
+                }
+                Button("입력 버리고 최신 목록 열기", role: .destructive) { reload() }
+            }
+    }
+
+    private func reconcile() {
+        guard baseline != currentEntry else { return }
+        reviewed = false
+        if input != loadedInput || sourceURL != loadedURL {
+            conflict = true
+        } else {
+            reload()
+        }
+    }
+
+    private func reload() {
+        loadSource()
+        errorMessage = "카탈로그가 갱신되어 최신 목록을 불러왔습니다. 다시 검토하세요."
     }
 
     private func loadSource() {
@@ -88,6 +121,8 @@ struct CatalogManagerView: View {
             input = candidate.identifiers.joined(separator: "\n")
             errorMessage = "공식 수집 후보 · 수집일 \(candidate.collectedAt.prefix(10)) · 검토 후 등록하세요."
         }
+        loadedInput = input
+        loadedURL = sourceURL
     }
 
     private func fetch(_ service: AdService) async {

@@ -1425,7 +1425,7 @@ var xmlString = """
             <key>SKAdNetworkIdentifier</key>
             <string>hs6bdukanm.skadnetwork</string>
         </dict>
-        
+
         <dict>
             <key>SKAdNetworkIdentifier</key>
             <string>uw77j35x4d.skadnetwork</string>
@@ -2413,4 +2413,3 @@ do {
 }
 
 print("=== end ===")
-

@@ -232,6 +232,8 @@ final class PlistWorkspaceModel {
 
     func verifySource(id: String, sourceURL: String, text: String) throws {
         let ids = Array(Set(SKAdNetworkIdentifierExtractor().extract(from: text).map { $0.lowercased() })).sorted()
+        let invalid = ids.filter { !AdCatalog.validID($0) }
+        guard invalid.isEmpty else { throw CatalogError.invalidIDs(invalid) }
         let date = ISO8601DateFormatter().string(from: Date())
         let entry = CatalogEntry(id: id, sourceURL: sourceURL, verifiedAt: date, identifiers: ids)
         var updated = catalog
