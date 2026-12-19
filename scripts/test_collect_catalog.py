@@ -24,7 +24,11 @@ class CollectorTests(unittest.TestCase):
                 for task in tasks:
                     task.result(timeout=30)
             catalog = json.loads((root / "catalog.json").read_text())
-            self.assertEqual(sorted(row["id"] for row in catalog["entries"]), ["admob", "applovin"])
+            self.assertEqual([row["id"] for row in catalog["entries"]], ["admob", "applovin"])
+
+            approve("admob", root)
+            updated = json.loads((root / "catalog.json").read_text())
+            self.assertEqual([row["id"] for row in updated["entries"]], ["admob", "applovin"])
 
     def test_xml_comments_excluded(self):
         page = ("<pre>SKAdNetworkItems &lt;!--\n&lt;string&gt;4dzt52r2t5.skadnetwork&lt;/string&gt;\n--&gt;"

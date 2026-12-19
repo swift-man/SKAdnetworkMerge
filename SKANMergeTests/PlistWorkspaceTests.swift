@@ -2,6 +2,31 @@ import XCTest
 @testable import SKANMerge
 
 final class PlistWorkspaceTests: XCTestCase {
+    func testConcurrentWritersOnlyCommitOnce() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let original = Data("original".utf8)
+        try original.write(to: url)
+        let winners = try await withThrowingTaskGroup(of: Data?.self) { group in
+            for output in [Data("first".utf8), Data("second".utf8)] {
+                group.addTask {
+                    do {
+                        try PlistFileWriter.write(output, to: url, original: original)
+                        return output
+                    } catch PlistEditError.changedOnDisk {
+                        return nil
+                    }
+                }
+            }
+            var committed: [Data] = []
+            for try await output in group {
+                if let output { committed.append(output) }
+            }
+            return committed
+        }
+        XCTAssertEqual(winners, [try Data(contentsOf: url)])
+    }
+
     @MainActor
     func testCloseBackgroundTabPreservesSelection() async throws {
         let model = PlistWorkspaceModel()

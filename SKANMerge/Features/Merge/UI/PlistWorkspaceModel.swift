@@ -145,11 +145,8 @@ final class PlistWorkspaceModel {
             return
         }
         do {
-            if document.url != nil {
-                guard try Data(contentsOf: destination) == document.originalData else { throw PlistEditError.changedOnDisk }
-            }
             let output = try document.output(for: requestedIDs(for: document))
-            try output.write(to: destination, options: .atomic)
+            try PlistFileWriter.write(output, to: destination, original: document.url == nil ? nil : document.originalData)
             let saved = try PlistDocument(data: output, url: destination)
             documents[index] = saved
             selectedID = saved.id

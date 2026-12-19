@@ -158,6 +158,7 @@ def _approve_locked(source_id, root):
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     entry = {"id": source_id, "sourceURL": candidate["sourceURL"], "verifiedAt": now, "identifiers": sorted({value.lower() for value in ids})}
     catalog["entries"] = [item for item in catalog["entries"] if item["id"] != source_id] + [entry]
+    catalog["entries"].sort(key=lambda item: item["id"])
     catalog["version"] = now
     docs = root / "vendors"
     docs.mkdir(exist_ok=True)
