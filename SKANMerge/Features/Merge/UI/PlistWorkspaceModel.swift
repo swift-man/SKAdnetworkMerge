@@ -108,7 +108,11 @@ final class PlistWorkspaceModel {
     }
 
     func closeCurrent() {
-        guard let document = current else { return }
+        guard let current else { return }
+        close(current)
+    }
+
+    func close(_ document: PlistDocument) {
         if isDirty(document) {
             let alert = NSAlert()
             alert.messageText = "저장하지 않은 변경사항을 버릴까요?"
@@ -117,7 +121,7 @@ final class PlistWorkspaceModel {
             guard alert.runModal() == .alertSecondButtonReturn else { return }
         }
         documents.removeAll { $0.id == document.id }
-        selectedID = documents.last?.id
+        if selectedID == document.id { selectedID = documents.last?.id }
     }
 
     func save() {
@@ -155,6 +159,10 @@ final class PlistWorkspaceModel {
             let downloaded = try await store.fetch(repository: requestedRepository)
             guard repository.trimmingCharacters(in: .whitespacesAndNewlines) == requestedRepository, catalog == startingCatalog else {
                 log("동기화 중 로컬 데이터 또는 저장소 설정이 변경되어 응답을 적용하지 않았습니다.")
+                return
+            }
+            guard !downloaded.entries.isEmpty || startingCatalog.entries.isEmpty else {
+                log("원격 카탈로그가 비어 있어 로컬 검증 목록을 유지합니다.")
                 return
             }
             try install(downloaded)

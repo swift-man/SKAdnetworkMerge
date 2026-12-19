@@ -3,6 +3,19 @@ import XCTest
 
 final class PlistWorkspaceTests: XCTestCase {
     @MainActor
+    func testCloseBackgroundTabPreservesSelection() async throws {
+        let model = PlistWorkspaceModel()
+        let data = try PropertyListSerialization.data(fromPropertyList: ["Name": "App"], format: .xml, options: 0)
+        let first = try PlistDocument(data: data, url: URL(fileURLWithPath: "/tmp/first.plist"))
+        model.documents = [first]
+        model.newFile()
+        let selected = try XCTUnwrap(model.selectedID)
+        model.close(first)
+        XCTAssertEqual(model.selectedID, selected)
+        XCTAssertEqual(model.documents.count, 1)
+    }
+
+    @MainActor
     func testSelectionIsIndependentAndSavePreservesOriginalDuplicates() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

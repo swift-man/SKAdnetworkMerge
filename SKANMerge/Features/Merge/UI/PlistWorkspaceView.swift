@@ -5,20 +5,27 @@ struct PlistWorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var previewMode = "소스"
 
+    @State private var index = 0
+    @State private var detailsID: String?
+    @State private var errorsOnly = false
+    @State private var height: CGFloat = 150
+    @GestureState private var drag: CGFloat = 0
+
     var body: some View {
+        let consoleHeight = min(300, max(90, height - drag))
         VStack(spacing: 0) {
             HSplitView {
-                navigator.frame(minWidth: 180, idealWidth: 220, maxWidth: 300)
+                navigator.frame(minWidth: 180, idealWidth: 220, maxWidth: 240)
                 VStack(spacing: 0) {
                     tabStrip
                     editor
                 }.frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
-                inspector.frame(minWidth: 260, idealWidth: 290, maxWidth: 360)
+                inspector.frame(minWidth: 260, idealWidth: 280, maxWidth: 310)
             }
             Divider()
             console
-                .frame(height: 150)
-                .frame(height: model.showConsole ? 150 : 0, alignment: .bottom)
+                .frame(height: consoleHeight)
+                .frame(height: model.showConsole ? consoleHeight : 0, alignment: .bottom)
                 .clipped()
                 .allowsHitTesting(model.showConsole)
                 .accessibilityHidden(!model.showConsole)
@@ -32,15 +39,12 @@ struct PlistWorkspaceView: View {
                 Button(action: model.openFiles) { Label("파일 열기", systemImage: "folder") }
                 Button(action: model.newFile) { Label("새 파일", systemImage: "doc.badge.plus") }
             }
-            ToolbarItem(placement: .principal) {
-                Text("SKANMerge").font(.headline)
-            }
             ToolbarItemGroup {
                 Button { Task { await model.sync() } } label: { Label("동기화", systemImage: "arrow.triangle.2.circlepath") }
-                    .disabled(model.isSyncing)
-                Button { model.showCatalog = true } label: { Label("데이터 관리", systemImage: "externaldrive") }
+                    .help("카탈로그 동기화").disabled(model.isSyncing)
+                Button { model.showCatalog = true } label: { Label("데이터 관리", systemImage: "externaldrive") }.help("광고 데이터 관리")
                 Button(action: model.save) { Label("저장", systemImage: "square.and.arrow.down") }
-                    .disabled(model.current == nil)
+                    .help("변경사항 저장").disabled(model.current == nil)
             }
         }
         .sheet(isPresented: $model.showCatalog) { CatalogManagerView(model: model) }
@@ -49,7 +53,7 @@ struct PlistWorkspaceView: View {
 
     private var navigator: some View {
         VStack(alignment: .leading, spacing: 0) {
-            panelTitle("FILES", icon: "sidebar.left")
+            panelTitle("파일", icon: "sidebar.left")
             List(selection: $model.selectedID) {
                 ForEach(model.documents) { document in
                     HStack {
@@ -69,7 +73,7 @@ struct PlistWorkspaceView: View {
                 Button(action: model.openFiles) { Image(systemName: "plus") }
                 Button(action: model.closeCurrent) { Image(systemName: "minus") }.disabled(model.current == nil)
                 Spacer()
-                Text("\(model.documents.count) files").foregroundStyle(.secondary)
+                Text("\(model.documents.count)개").foregroundStyle(.secondary)
             }.buttonStyle(.borderless).padding(10)
         }
     }
@@ -78,14 +82,21 @@ struct PlistWorkspaceView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 ForEach(model.documents) { document in
-                    Button { model.selectedID = document.id } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "doc.text")
-                            Text(document.title)
-                            if model.isDirty(document) { Text("•").foregroundStyle(.orange) }
-                        }.padding(.horizontal, 14).padding(.vertical, 10)
-                            .background(model.selectedID == document.id ? Color.accentColor.opacity(0.1) : Color.clear)
-                    }.buttonStyle(.plain)
+                    HStack(spacing: 4) {
+                        Button {
+                            model.close(document)
+                        } label: {
+                            Image(systemName: "xmark").font(.caption).frame(width: 18, height: 20)
+                        }.help("탭 닫기")
+                        Button { model.selectedID = document.id } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "doc.text")
+                                Text(document.title)
+                                if model.isDirty(document) { Circle().fill(.orange).frame(width: 6, height: 6) }
+                            }.frame(height: 36).contentShape(Rectangle())
+                        }
+                    }.buttonStyle(.plain).padding(.horizontal, 10)
+                        .background(model.selectedID == document.id ? Color(nsColor: .textBackgroundColor) : .clear)
                     Divider()
                 }
             }
@@ -94,35 +105,47 @@ struct PlistWorkspaceView: View {
 
     @ViewBuilder private var editor: some View {
         if let document = model.current {
+            let original = document.preview(for: [])
+            let result = document.preview(for: model.requestedIDs(for: document))
+            let lines = PlistSourceDiff.lines(original: original, result: previewMode == "원본" ? original : result)
+            let targets = PlistSourceDiff.targets(in: lines)
+            let position = targets.indices.contains(index) ? index : 0
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text(document.title).font(.headline)
+                    Image(systemName: "folder")
+                    Text(document.url?.pathComponents.suffix(3).joined(separator: "  ›  ") ?? "저장 위치 미지정")
+                        .lineLimit(1).truncationMode(.middle).help(document.url?.path ?? "")
                     Spacer()
                     Picker("미리보기", selection: $previewMode) {
-                        Text("소스 · 변경사항").tag("소스")
+                        Text("변경사항").tag("소스")
                         Text("원본").tag("원본")
-                    }.pickerStyle(.segmented).frame(width: 240)
-                }.padding(12)
-                Text(document.url?.path ?? "새 문서 · 저장 위치 미지정")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).padding(.horizontal, 12).padding(.bottom, 10)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 148)
+                }.font(.callout).padding(8)
                 Divider()
-                HStack {
-                    Text("추가 \(model.additions(for: document).count)개 · 기존 중복 \(document.duplicateCount)개 보존")
-                    Spacer()
-                    Text("+ 추가").foregroundStyle(.green)
-                    Text("− 제거").foregroundStyle(.red)
-                }.font(.caption).padding(.horizontal, 12).padding(.vertical, 6)
-                PlistSourceView(
-                    original: document.preview(for: []),
-                    result: document.preview(for: previewMode == "원본" ? [] : model.requestedIDs(for: document))
-                )
+                if !targets.isEmpty {
+                    HStack {
+                        Text("+ 추가").foregroundStyle(.green)
+                        if lines.contains(where: { $0.change == .removed }) {
+                            Text("− 제거").foregroundStyle(.red)
+                        }
+                        Spacer()
+                        Text("\(position + 1) / \(targets.count)").monospacedDigit()
+                        Button { index = position - 1 } label: { Image(systemName: "chevron.up") }
+                            .disabled(position == 0).help("이전 추가 항목")
+                        Button { index = position + 1 } label: { Image(systemName: "chevron.down") }
+                            .disabled(position + 1 >= targets.count).help("다음 추가 항목")
+                    }.font(.caption).padding(.horizontal, 12).padding(.vertical, 5)
+                }
+                PlistSourceView(lines: lines, target: targets.isEmpty ? nil : targets[position])
+                    .id(document.id)
+                    .onChange(of: result) { index = 0; previewMode = "소스" }
+                    .onChange(of: document.id) { index = 0; previewMode = "소스" }
                 Text("정규화된 XML 미리보기 · 저장 시 XML 공백과 주석은 재작성될 수 있습니다.")
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 6)
                 Divider()
                 HStack {
                     Button("변경 취소", action: model.discard)
                     Spacer()
-                    Text(model.isDirty(document) ? "저장 전" : "저장됨").foregroundStyle(.secondary)
                     Button("결과 복사") { PasteboardService().copy(document.preview(for: model.requestedIDs(for: document))) }
                 }.padding(10)
             }.background(Color(nsColor: .textBackgroundColor))
@@ -139,8 +162,11 @@ struct PlistWorkspaceView: View {
     }
 
     private var inspector: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            panelTitle("AD SERVICES", icon: "sidebar.right")
+        let approved = Set(model.catalog.entries.map(\.id))
+        let pending = AdService.networks.filter { !approved.contains($0.id) }.count
+        let checked = AdService.networks.filter { model.current?.selectedSources.contains($0.id) == true }.count
+        return VStack(alignment: .leading, spacing: 0) {
+            panelTitle("광고 서비스", icon: "sidebar.right")
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("미디에이션").font(.headline)
@@ -153,19 +179,37 @@ struct PlistWorkspaceView: View {
                     }
                     Text("실제 사용하는 광고 네트워크를 선택하세요.").font(.caption).foregroundStyle(.secondary)
                     Divider()
-                    Text("광고 SDK / 네트워크").font(.headline)
+                    HStack {
+                        Text("광고 네트워크").font(.headline)
+                        Spacer()
+                        Text("\(checked) / \(AdService.networks.count)").foregroundStyle(.secondary)
+                    }
                     ForEach(AdService.networks) { service in
-                        VStack(alignment: .leading, spacing: 5) {
+                        HStack {
                             Toggle(service.name, isOn: Binding(
                                 get: { model.current?.selectedSources.contains(service.id) ?? false },
                                 set: { model.selectSource(service.id, enabled: $0) }
                             )).toggleStyle(.checkbox)
                                 .disabled(model.current == nil || !model.catalog.entries.contains { $0.id == service.id })
-                            sourceDetails(service)
+                            Spacer()
+                            let count = model.catalog.entries.first { $0.id == service.id }?.identifiers.count
+                            Text(count.map(String.init) ?? "–").monospacedDigit().foregroundStyle(.secondary)
+                            Button { detailsID = service.id } label: { Image(systemName: "info.circle") }
+                                .buttonStyle(.borderless).help("\(service.name) 출처 및 검증 정보")
+                                .popover(isPresented: Binding(get: { detailsID == service.id }, set: { if !$0 { detailsID = nil } })) {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text(service.name).font(.headline)
+                                        sourceDetails(service)
+                                    }.padding()
+                                }
                         }
                     }
                     Divider()
-                    Button("공식 데이터 검토 / 등록") { model.showCatalog = true }
+                    if pending > 0 {
+                        Text("검증 대기 \(pending)개. 데이터 관리에서 목록을 검토하고 등록하세요.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button("데이터 관리…") { model.showCatalog = true }
                     Text("SKAdNetwork 설정만 적용합니다. 광고 SDK 설치 상태와는 별개입니다.").font(.caption).foregroundStyle(.secondary)
                 }.padding(14)
             }
@@ -185,14 +229,15 @@ struct PlistWorkspaceView: View {
     private var console: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("ACTIVITY").font(.caption.weight(.semibold))
+                Text("콘솔").font(.callout.weight(.semibold))
+                Toggle("오류만", isOn: $errorsOnly).toggleStyle(.button).controlSize(.small)
                 Spacer()
                 Button("지우기") { model.logs.removeAll() }.buttonStyle(.borderless)
             }.padding(.horizontal, 12).padding(.vertical, 6)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 5) {
-                        ForEach(model.logs) { entry in
+                        ForEach(model.logs.filter { !errorsOnly || $0.isError }) { entry in
                             HStack(alignment: .top, spacing: 8) {
                                 Text(entry.date, style: .time).foregroundStyle(.secondary)
                                 Image(systemName: entry.isError ? "exclamationmark.triangle.fill" : "checkmark.circle")
@@ -201,9 +246,17 @@ struct PlistWorkspaceView: View {
                         }
                     }.font(.system(size: 11, design: .monospaced)).padding(.horizontal, 12).padding(.bottom, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                }.onChange(of: model.logs.count) { if let id = model.logs.last?.id { proxy.scrollTo(id, anchor: .bottom) } }
+                }.onChange(of: model.logs.last?.id) { if let id = model.logs.last?.id { proxy.scrollTo(id, anchor: .bottom) } }
             }
         }.background(Color(nsColor: .textBackgroundColor))
+            .overlay(alignment: .top) {
+                Capsule().fill(.secondary.opacity(0.5)).frame(width: 38, height: 3)
+                    .frame(width: 90, height: 14).contentShape(Rectangle())
+                    .help("드래그해서 콘솔 높이 조절")
+                    .gesture(DragGesture(coordinateSpace: .global)
+                        .updating($drag) { value, state, _ in state = value.translation.height }
+                        .onEnded { height = min(300, max(90, height - $0.translation.height)) })
+            }
     }
 
     private var statusBar: some View {
@@ -216,6 +269,7 @@ struct PlistWorkspaceView: View {
             Text(model.isSyncing ? "동기화 중…" : "카탈로그: \(model.catalog.version)")
             Spacer()
             if let document = model.current {
+                if document.duplicateCount > 0 { Text("기존 중복 \(document.duplicateCount)개 보존") }
                 Text("추가 \(model.additions(for: document).count)개 · \(model.isDirty(document) ? "저장 전" : "저장됨")")
             }
         }.font(.caption).padding(.horizontal, 12).frame(height: 28).background(.bar)
@@ -223,6 +277,6 @@ struct PlistWorkspaceView: View {
 
     private func panelTitle(_ title: String, icon: String) -> some View {
         HStack { Image(systemName: icon); Text(title); Spacer() }
-            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary).padding(12)
+            .font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(12)
     }
 }

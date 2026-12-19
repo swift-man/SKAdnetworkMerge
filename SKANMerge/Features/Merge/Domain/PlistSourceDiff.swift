@@ -1,6 +1,6 @@
 import Foundation
 
-struct PlistSourceLine: Identifiable {
+struct PlistSourceLine: Identifiable, Equatable {
     enum Change { case unchanged, added, removed }
     let id: Int
     let number: Int?
@@ -9,6 +9,12 @@ struct PlistSourceLine: Identifiable {
 }
 
 enum PlistSourceDiff {
+    static func targets(in lines: [PlistSourceLine]) -> [Int] {
+        lines.indices.filter {
+            lines[$0].change == .added && lines[$0].text.contains(".skadnetwork</string>")
+        }
+    }
+
     static func lines(original: String, result: String) -> [PlistSourceLine] {
         let before = original.components(separatedBy: "\n")
         let after = result.components(separatedBy: "\n")
