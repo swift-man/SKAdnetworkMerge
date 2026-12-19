@@ -29,7 +29,11 @@ final class PlistWorkspaceTests: XCTestCase {
 
     @MainActor
     func testCloseBackgroundTabPreservesSelection() async throws {
-        let model = PlistWorkspaceModel()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = PlistWorkspaceModel(store: CatalogStore(directory: directory))
+        XCTAssertEqual(model.catalog, .empty)
+        XCTAssertTrue(model.logs.isEmpty)
         let data = try PropertyListSerialization.data(fromPropertyList: ["Name": "App"], format: .xml, options: 0)
         let first = try PlistDocument(data: data, url: URL(fileURLWithPath: "/tmp/first.plist"))
         model.documents = [first]
