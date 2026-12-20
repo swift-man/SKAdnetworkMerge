@@ -52,6 +52,8 @@ final class CatalogTests: XCTestCase {
         let original = Data(#"{"pending":["admob"],"catalog":null}"#.utf8)
         try original.write(to: url)
         let model = PlistWorkspaceModel(store: CatalogStore(directory: directory))
+        XCTAssertTrue(model.isCatalogLocked)
+        XCTAssertFalse(model.canSyncCatalog)
         await model.sync { _ in
             XCTFail("Unexpected fetch after cache read failure")
             return .empty
@@ -86,6 +88,8 @@ final class CatalogTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = CatalogStore(directory: directory)
         let initial = PlistWorkspaceModel(store: store)
+        XCTAssertFalse(initial.isCatalogLocked)
+        XCTAssertTrue(initial.canSyncCatalog)
         let local = "cstr6suwn9.skadnetwork"
         try initial.verifySource(id: "admob", sourceURL: " \nhttps://example.com \t", text: local)
         XCTAssertEqual(initial.catalog.entries.first?.sourceURL, "https://example.com")

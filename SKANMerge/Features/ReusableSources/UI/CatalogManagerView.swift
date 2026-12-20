@@ -46,14 +46,19 @@ struct CatalogManagerView: View {
             }
             HStack {
                 TextField("GitHub owner/repo", text: $model.repository)
-                Button("동기화") { Task { await model.sync() } }.disabled(model.isSyncing)
+                Button("동기화") { Task { await model.sync() } }.disabled(!model.canSyncCatalog)
             }
-            Text("저장소 기본 브랜치의 catalog.json을 읽습니다. 검증된 데이터만 해당 파일에 게시하세요.")
-                .font(.caption).foregroundStyle(.secondary)
+            if model.isCatalogLocked {
+                Label(CatalogError.cacheProtected.localizedDescription, systemImage: "lock.fill")
+                    .font(.caption).foregroundStyle(.orange)
+            } else {
+                Text("저장소 기본 브랜치의 catalog.json을 읽습니다. 검증된 데이터만 해당 파일에 게시하세요.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             HStack {
                 Button("catalog.json 가져오기", action: model.importCatalog)
                 Button("catalog.json 내보내기", action: model.exportCatalog)
-            }
+            }.disabled(model.isCatalogLocked)
             Divider()
             Picker("검토 대상", selection: sourceSelection) {
                 ForEach(AdService.networks) { Text($0.name).tag($0.id) }
@@ -97,7 +102,7 @@ struct CatalogManagerView: View {
                         errorMessage = "등록 완료"
                         reviewed = false
                     } catch { errorMessage = error.localizedDescription }
-                }.disabled(!reviewed || fetching || ids.isEmpty || !invalid.isEmpty || conflict)
+                }.disabled(model.isCatalogLocked || !reviewed || fetching || ids.isEmpty || !invalid.isEmpty || conflict)
             }
         }.padding(24).frame(width: 740, height: 650)
             .onChange(of: sourceID) { loadSource() }

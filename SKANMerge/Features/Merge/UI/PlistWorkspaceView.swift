@@ -43,7 +43,8 @@ struct PlistWorkspaceView: View {
             }
             ToolbarItemGroup {
                 Button { Task { await model.sync() } } label: { Label("동기화", systemImage: "arrow.triangle.2.circlepath") }
-                    .help("카탈로그 동기화").disabled(model.isSyncing)
+                    .disabled(!model.canSyncCatalog)
+                    .help(model.isCatalogLocked ? CatalogError.cacheProtected.localizedDescription : "카탈로그 동기화")
                 Button { model.showCatalog = true } label: { Label("데이터 관리", systemImage: "externaldrive") }.help("광고 데이터 관리")
                 Button(action: model.save) { Label("저장", systemImage: "square.and.arrow.down") }
                     .help("변경사항 저장").disabled(model.current == nil)
@@ -54,7 +55,7 @@ struct PlistWorkspaceView: View {
             previewMode = .changes
         }
         .sheet(isPresented: $model.showCatalog) { CatalogManagerView(model: model) }
-        .task { if !model.repository.isEmpty { await model.sync() } }
+        .task { if model.canSyncCatalog && !model.repository.isEmpty { await model.sync() } }
     }
 
     private var navigator: some View {
@@ -271,7 +272,13 @@ struct PlistWorkspaceView: View {
                 .help(model.showConsole ? "로그창 접기" : "로그창 펼치기")
                 .accessibilityLabel(model.showConsole ? "로그창 접기" : "로그창 펼치기")
                 .accessibilityValue(model.showConsole ? "펼쳐짐" : "접힘")
-            Text(model.isSyncing ? "동기화 중…" : "카탈로그: \(model.catalog.version)")
+            if model.isCatalogLocked {
+                Label("카탈로그 잠김 · 데이터 관리에서 복구 방법 확인", systemImage: "lock.fill")
+                    .foregroundStyle(.orange)
+                    .help(CatalogError.cacheProtected.localizedDescription)
+            } else {
+                Text(model.isSyncing ? "동기화 중…" : "카탈로그: \(model.catalog.version)")
+            }
             Spacer()
             if let document = model.current {
                 if document.duplicateCount > 0 { Text("기존 중복 \(document.duplicateCount)개 보존") }
