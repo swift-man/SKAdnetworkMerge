@@ -1,5 +1,4 @@
 import unittest
-import hashlib
 import io
 from contextlib import redirect_stdout
 from concurrent.futures import ProcessPoolExecutor
@@ -11,7 +10,10 @@ from collect_catalog import approve, review, extract_ids, write_candidate, candi
 
 
 def digest(root, source_id):
-    return hashlib.sha256((root / "candidates" / f"{source_id}.json").read_bytes()).hexdigest()
+    output = io.StringIO()
+    with redirect_stdout(output):
+        review(source_id, root)
+    return output.getvalue().split()[-1]
 
 
 class CollectorTests(unittest.TestCase):
@@ -26,8 +28,9 @@ class CollectorTests(unittest.TestCase):
             for source in sources:
                 write_candidate(root / "candidates" / (source["id"] + ".json"),
                                 dict(source, identifiers=["cstr6suwn9.skadnetwork"]))
+            reviewed = {source["id"]: digest(root, source["id"]) for source in sources}
             with ProcessPoolExecutor(max_workers=2) as pool:
-                tasks = [pool.submit(approve, source["id"], digest(root, source["id"]), root) for source in sources]
+                tasks = [pool.submit(approve, key, value, root) for key, value in reviewed.items()]
                 for task in tasks:
                     task.result(timeout=30)
             catalog = json.loads((root / "catalog.json").read_text())
@@ -50,6 +53,28 @@ class CollectorTests(unittest.TestCase):
             with redirect_stdout(output):
                 review("admob", root)
             self.assertIn("추가 (1): new\n삭제 (1): old\n", output.getvalue())
+
+    def test_catalog_change_after_review_requires_new_approval(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "candidates").mkdir()
+            source = {"id": "admob", "name": "AdMob", "sourceURL": "https://example.com"}
+            (root / "sources.json").write_text(json.dumps([source]))
+            path = root / "catalog.json"
+            entry = dict(source, identifiers=["cstr6suwn9.skadnetwork"])
+            path.write_text(json.dumps({"entries": [entry]}))
+            write_candidate(root / "candidates/admob.json",
+                            dict(source, identifiers=["cstr6suwn9.skadnetwork", "4dzt52r2t5.skadnetwork"]))
+            reviewed = digest(root, "admob")
+            entry["identifiers"].append("v9wttpbfk9.skadnetwork")
+            updated = json.dumps({"entries": [entry]})
+            path.write_text(updated)
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                approve("admob", reviewed, root)
+            self.assertEqual(path.read_text(), updated)
+            self.assertFalse((root / "vendors").exists())
+            approve("admob", digest(root, "admob"), root)
+            self.assertNotIn("v9wttpbfk9.skadnetwork", path.read_text())
 
     def test_candidate_replaced_after_review_is_not_published(self):
         with TemporaryDirectory() as temp:

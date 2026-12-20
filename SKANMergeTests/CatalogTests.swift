@@ -3,6 +3,27 @@ import XCTest
 
 final class CatalogTests: XCTestCase {
     @MainActor
+    func testImportDoesNotOverwriteChangesDuringConfirmation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = CatalogStore(directory: directory)
+        let model = PlistWorkspaceModel(store: store)
+        let local = AdCatalog(version: "1", entries: [entry("admob", identifiers: ["cstr6suwn9.skadnetwork"])])
+        let updated = AdCatalog(version: "2", entries: [entry("applovin", identifiers: ["4dzt52r2t5.skadnetwork"])])
+        try model.install(local, pending: ["admob"])
+        try model.applyImport(.empty) { _ in
+            do { try model.install(updated, pending: ["applovin"]) }
+            catch { XCTFail(error.localizedDescription) }
+            return true
+        }
+        XCTAssertEqual(model.catalog, updated)
+        let cache = try store.loadCache()
+        XCTAssertEqual(cache.catalog, updated)
+        XCTAssertEqual(cache.pending, ["applovin"])
+        XCTAssertEqual(model.logs.last?.isError, true)
+    }
+
+    @MainActor
     func testImportRequiresConfirmationBeforeLosingPendingEntries() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

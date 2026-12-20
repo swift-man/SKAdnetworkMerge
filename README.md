@@ -50,7 +50,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 
 AdMob 문서의 SKAdNetwork 코드 블록, AppLovin JSON, Unity Ads JSON을 수집합니다. 실제 수집한 후보는 `candidates/`에 있으며 앱에도 검토 자료로 포함됩니다. Pangle, Mintegral, Meta 및 미디에이션 기본 목록은 현재 공식 문서를 통해 수동 검토·등록합니다. 수집 실패나 빈 응답은 기존 목록을 덮어쓰지 않습니다.
 
-먼저 후보 원문, 현재 catalog.json 대비 추가·삭제 ID 및 SHA256을 함께 출력합니다. 추가·삭제 ID와 출처를 확인한 뒤 검토할 때 표시된 SHA256을 승인 명령의 마지막 인자로 넣습니다. 후보가 바뀌면 승인이 중단되므로 다시 검토합니다.
+먼저 후보 원문, 현재 catalog.json 대비 추가·삭제 ID 및 SHA256을 함께 출력합니다. 추가·삭제 ID와 출처를 확인한 뒤 검토할 때 표시된 SHA256을 승인 명령의 마지막 인자로 넣습니다. SHA256은 후보 파일과 해당 업체의 기존 검증 항목을 함께 확인합니다. 둘 중 하나라도 바뀌면 승인이 중단되므로 다시 검토합니다. 다른 업체만 바뀐 경우에는 다시 검토할 필요가 없습니다.
 
 ```sh
 python3 scripts/collect_catalog.py --review applovin
