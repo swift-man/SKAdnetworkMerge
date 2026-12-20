@@ -2,6 +2,33 @@ import XCTest
 @testable import SKANMerge
 
 final class CatalogTests: XCTestCase {
+    @MainActor
+    func testImportRequiresConfirmationBeforeLosingPendingEntries() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = CatalogStore(directory: directory)
+        let model = PlistWorkspaceModel(store: store)
+        let local = AdCatalog(version: "1", entries: [
+            entry("admob", identifiers: ["cstr6suwn9.skadnetwork"]),
+            entry("applovin", identifiers: ["cstr6suwn9.skadnetwork"])
+        ])
+        try model.install(local, pending: ["admob", "applovin"])
+        try model.applyImport(local) { _ in XCTFail("Unchanged entries"); return false }
+        let incoming = AdCatalog(version: "2", entries: [
+            entry("admob", identifiers: ["4dzt52r2t5.skadnetwork"])
+        ])
+        try model.applyImport(incoming) { changes in
+            XCTAssertEqual(changes, ["변경: Google AdMob", "삭제: AppLovin"])
+            return false
+        }
+        XCTAssertEqual(model.catalog, local)
+        XCTAssertEqual(try store.loadCache().catalog, local)
+        XCTAssertEqual(try store.loadCache().pending, ["admob", "applovin"])
+        try model.applyImport(incoming) { _ in true }
+        XCTAssertEqual(try store.loadCache().catalog, incoming)
+        XCTAssertEqual(try store.loadCache().pending, ["admob"])
+    }
+
     func testDraftDetectsURLAndInputChangesIndependently() {
         let loaded = CatalogDraft(input: "original", sourceURL: "https://example.com")
         var draft = loaded

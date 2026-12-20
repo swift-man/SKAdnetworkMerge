@@ -153,7 +153,16 @@ def review(source_id, root=ROOT):
     if not re.fullmatch(r"[a-z0-9-]+", source_id):
         raise ValueError("Invalid source ID")
     data = (root / "candidates" / f"{source_id}.json").read_bytes()
+    candidate = json.loads(data.decode("utf-8"))
+    if candidate["id"] != source_id:
+        raise ValueError("Candidate source mismatch")
+    catalog = json.loads((root / "catalog.json").read_text(encoding="utf-8"))
+    previous = next((entry["identifiers"] for entry in catalog["entries"] if entry["id"] == source_id), [])
+    before = {value.lower() for value in previous}
+    after = {value.lower() for value in candidate["identifiers"]}
     print(data.decode("utf-8"))
+    for label, values in (("추가", after - before), ("삭제", before - after)):
+        print(f"{label} ({len(values)}):", ", ".join(sorted(values)))
     print("SHA256:", hashlib.sha256(data).hexdigest())
 
 

@@ -234,9 +234,42 @@ final class PlistWorkspaceModel {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let imported = try store.decode(Data(contentsOf: url))
-            try install(imported, pending: Set(imported.entries.map(\.id)))
+            try applyImport(imported) { changes in
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "미게시 검증 목록을 교체할까요?"
+                alert.informativeText = changes.joined(separator: "\n") + "\n현재 목록을 내보내면 가져오기는 취소됩니다."
+                alert.addButton(withTitle: "취소")
+                alert.addButton(withTitle: "현재 목록 내보내기…")
+                alert.addButton(withTitle: "교체").hasDestructiveAction = true
+                switch alert.runModal() {
+                case .alertThirdButtonReturn: return true
+                case .alertSecondButtonReturn: exportCatalog(); return false
+                default: return false
+                }
+            }
         }
         catch { log("카탈로그 가져오기 실패: \(error.localizedDescription)", error: true) }
+    }
+
+    func applyImport(_ imported: AdCatalog, confirm: ([String]) -> Bool) throws {
+        try imported.validate()
+        let original = catalog
+        let originalPending = pending
+        let changes = original.entries.compactMap { local -> String? in
+            guard originalPending.contains(local.id) else { return nil }
+            let name = AdService.all.first { $0.id == local.id }?.name ?? local.id
+            guard let incoming = imported.entries.first(where: { $0.id == local.id }) else {
+                return "삭제: \(name)"
+            }
+            return incoming == local ? nil : "변경: \(name)"
+        }
+        guard changes.isEmpty || confirm(changes) else { return }
+        guard catalog == original, pending == originalPending else {
+            log("확인 중 목록이 변경되어 가져오기를 취소했습니다. 다시 시도하세요.", error: true)
+            return
+        }
+        try install(imported, pending: Set(imported.entries.map(\.id)))
     }
 
     func exportCatalog() {

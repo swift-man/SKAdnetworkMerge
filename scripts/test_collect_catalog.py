@@ -37,6 +37,20 @@ class CollectorTests(unittest.TestCase):
             updated = json.loads((root / "catalog.json").read_text())
             self.assertEqual([row["id"] for row in updated["entries"]], ["admob", "applovin"])
 
+    def test_review_compares_only_selected_source(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "candidates").mkdir()
+            old = {"id": "admob", "identifiers": ["keep", "old"]}
+            other = {"id": "applovin", "identifiers": ["other"]}
+            (root / "catalog.json").write_text(json.dumps({"entries": [old, other]}))
+            candidate = {"id": "admob", "identifiers": ["KEEP", "new", "new"]}
+            (root / "candidates/admob.json").write_text(json.dumps(candidate))
+            output = io.StringIO()
+            with redirect_stdout(output):
+                review("admob", root)
+            self.assertIn("추가 (1): new\n삭제 (1): old\n", output.getvalue())
+
     def test_candidate_replaced_after_review_is_not_published(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)

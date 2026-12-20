@@ -38,6 +38,8 @@ final class PlistWorkspaceTests: XCTestCase {
         XCTAssertEqual(delegate.quitWarning, "종료하면 다음 항목을 잃게 됩니다.\n텍스트 병합 입력")
         text.tabs[0].text = ""
         XCTAssertNil(delegate.quitWarning)
+        text.tabs[0].text = " \n\t"
+        XCTAssertNil(delegate.quitWarning)
     }
 
     func testConcurrentWritersOnlyCommitOnce() async throws {
