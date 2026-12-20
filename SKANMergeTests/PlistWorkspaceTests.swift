@@ -2,6 +2,20 @@ import XCTest
 @testable import SKANMerge
 
 final class PlistWorkspaceTests: XCTestCase {
+    @MainActor
+    func testQuitProtectsUnregisteredCatalogEditsWithoutOpenFiles() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = PlistWorkspaceModel(store: CatalogStore(directory: directory))
+        XCTAssertFalse(model.needsQuitConfirmation)
+        model.catalogDraft.input = "pending"
+        XCTAssertTrue(model.needsQuitConfirmation)
+        model.loadedDraft = model.catalogDraft
+        XCTAssertFalse(model.needsQuitConfirmation)
+        model.catalogDraft.sourceURL = "https://example.com"
+        XCTAssertTrue(model.needsQuitConfirmation)
+    }
+
     func testConcurrentWritersOnlyCommitOnce() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }

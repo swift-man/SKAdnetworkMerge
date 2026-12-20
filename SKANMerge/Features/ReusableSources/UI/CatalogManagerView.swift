@@ -4,20 +4,27 @@ struct CatalogManagerView: View {
     @Bindable var model: PlistWorkspaceModel
     @Environment(\.dismiss) private var dismiss
     @State private var sourceID = "admob"
-    @State private var sourceURL = AdService.networks[0].sourceURL
-    @State private var input = ""
+    private var sourceURL: String {
+        get { model.catalogDraft.sourceURL }
+        nonmutating set { model.catalogDraft.sourceURL = newValue }
+    }
+    private var input: String {
+        get { model.catalogDraft.input }
+        nonmutating set { model.catalogDraft.input = newValue }
+    }
+    @State private var ids = Set<String>()
+    @State private var invalid: [String] = []
     @State private var reviewed = false
     @State private var errorMessage = ""
     @State private var fetching = false
+    @State private var fetchTask: Task<Void, Never>?
 
     @State private var baseline: CatalogEntry?
-    @State private var loaded = CatalogDraft()
     @State private var confirmClose = false
     @State private var conflict = false
     @State private var pendingSource: String?
     @State private var pendingFetch: AdService?
-    private var draft: CatalogDraft { CatalogDraft(input: input, sourceURL: sourceURL) }
-    private var hasEdits: Bool { draft != loaded }
+    private var hasEdits: Bool { model.hasCatalogEdits }
     private var sourceSelection: Binding<String> {
         Binding(get: { sourceID }, set: { next in
             guard next != sourceID else { return }
@@ -28,8 +35,6 @@ struct CatalogManagerView: View {
     private var currentEntry: CatalogEntry? { model.catalog.entries.first { $0.id == sourceID } }
 
     var body: some View {
-        let ids = Set(SKAdNetworkIdentifierExtractor().extract(from: input))
-        let invalid = ids.filter { !AdCatalog.validID($0) }.sorted()
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("광고 데이터 관리").font(.title2)
@@ -54,7 +59,7 @@ struct CatalogManagerView: View {
                 ForEach(AdService.networks) { Text($0.name).tag($0.id) }
                 ForEach(AdService.mediations) { Text("\($0.name) 기본 목록").tag($0.id) }
             }.disabled(fetching)
-            TextField("공식 출처 URL (https)", text: $sourceURL).disabled(fetching)
+            TextField("공식 출처 URL (https)", text: $model.catalogDraft.sourceURL).disabled(fetching)
             HStack {
                 if let service = AdService.all.first(where: { $0.id == sourceID }) {
                     Link("연동 문서 열기 ↗", destination: URL(string: service.sourceURL)!)
@@ -74,7 +79,7 @@ struct CatalogManagerView: View {
             }
             Text("공식 목록을 붙여넣거나 JSON을 수집한 뒤 검토하세요. 수집만으로 검증 완료가 되지는 않습니다.")
                 .font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $input).font(.system(size: 12, design: .monospaced)).frame(minHeight: 200).border(.separator)
+            TextEditor(text: $model.catalogDraft.input).font(.system(size: 12, design: .monospaced)).frame(minHeight: 200).border(.separator)
                 .disabled(fetching)
             Toggle("출처와 ID 목록을 직접 검토했습니다", isOn: $reviewed)
             if !errorMessage.isEmpty { Text(errorMessage).foregroundStyle(.orange).font(.caption) }
@@ -87,7 +92,7 @@ struct CatalogManagerView: View {
                         guard baseline == currentEntry else { reconcile(); return }
                         try model.verifySource(id: sourceID, sourceURL: sourceURL, text: input)
                         baseline = currentEntry
-                        loaded = draft
+                        model.loadedDraft = model.catalogDraft
                         errorMessage = "등록 완료"
                         reviewed = false
                     } catch { errorMessage = error.localizedDescription }
@@ -98,9 +103,18 @@ struct CatalogManagerView: View {
             .onChange(of: currentEntry) {
                 reconcile()
             }
-            .onChange(of: input) { reviewed = false }
+            .onChange(of: input, initial: true) {
+                reviewed = false
+                ids = Set(SKAdNetworkIdentifierExtractor().extract(from: input))
+                invalid = ids.filter { !AdCatalog.validID($0) }.sorted()
+            }
             .onChange(of: sourceURL) { reviewed = false }
             .onAppear { loadSource() }
+            .onDisappear {
+                fetchTask?.cancel()
+                model.catalogDraft = CatalogDraft()
+                model.loadedDraft = CatalogDraft()
+            }
             .interactiveDismissDisabled(hasEdits)
             .alert("등록하지 않은 목록과 출처 URL을 버리고 닫을까요?", isPresented: $confirmClose) {
                 Button("계속 편집", role: .cancel) {}
@@ -162,7 +176,7 @@ struct CatalogManagerView: View {
             input = candidate.identifiers.joined(separator: "\n")
             errorMessage = "공식 수집 후보 · 수집일 \(candidate.collectedAt.prefix(10)) · 검토 후 등록하세요."
         }
-        loaded = draft
+        model.loadedDraft = model.catalogDraft
     }
 
     private func startFetch(_ service: AdService) {
@@ -170,13 +184,14 @@ struct CatalogManagerView: View {
               let address = service.downloadURL, let url = URL(string: address) else { return }
         let initial = currentEntry
         fetching = true
-        Task { await fetch(service, url: url, initial: initial) }
+        fetchTask = Task { await fetch(service, url: url, initial: initial) }
     }
 
     private func fetch(_ service: AdService, url: URL, initial: CatalogEntry?) async {
         defer { fetching = false }
         do {
             let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 30))
+            guard !Task.isCancelled else { return }
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 throw CatalogError.http((response as? HTTPURLResponse)?.statusCode ?? 0)
             }
@@ -193,7 +208,11 @@ struct CatalogManagerView: View {
             sourceURL = service.sourceURL
             reviewed = false
             model.log("\(service.name) 공식 JSON 수집 완료 · 사용자 검증 대기")
-        } catch { errorMessage = error.localizedDescription; model.log(error.localizedDescription, error: true) }
+        } catch {
+            guard !Task.isCancelled else { return }
+            errorMessage = error.localizedDescription
+            model.log(error.localizedDescription, error: true)
+        }
     }
 }
 

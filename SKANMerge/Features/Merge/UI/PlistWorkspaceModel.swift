@@ -18,6 +18,12 @@ final class PlistWorkspaceModel {
     var isSyncing = false
     var showConsole = true
     var showCatalog = false
+    var catalogDraft = CatalogDraft()
+    var loadedDraft = CatalogDraft()
+    var hasCatalogEdits: Bool { catalogDraft != loadedDraft }
+    var needsQuitConfirmation: Bool {
+        hasCatalogEdits || documents.contains { isDirty($0) }
+    }
     var repository: String {
         didSet { UserDefaults.standard.set(repository, forKey: "catalogRepository") }
     }

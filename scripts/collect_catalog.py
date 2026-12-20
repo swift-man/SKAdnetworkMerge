@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import sys
 import tempfile
 import urllib.request
@@ -79,10 +80,12 @@ def replace_files(files):
     # Stage on the same filesystem. Publish the catalog last, restoring earlier
     # replacements on a write error. A process crash still requires git recovery.
     parent = next(iter(files)).parent
-    with tempfile.TemporaryDirectory(dir=parent, prefix=".skan-stage-") as directory:
+    directory = Path(tempfile.mkdtemp(dir=parent, prefix=".skan-stage-")).resolve()
+    preserve = False
+    try:
         staged = []
         for index, (path, text) in enumerate(files.items()):
-            temporary = Path(directory) / str(index)
+            temporary = directory / str(index)
             temporary.write_text(text, encoding="utf-8")
             backup = None
             if path.exists():
@@ -95,12 +98,23 @@ def replace_files(files):
                 temporary.replace(path)
                 published.append((path, backup))
         except OSError:
+            preserve = True
+            failures = []
             for path, backup in reversed(published):
-                if backup is None:
-                    path.unlink()
-                else:
-                    backup.replace(path)
+                try:
+                    if backup is None:
+                        path.unlink()
+                    else:
+                        backup.replace(path)
+                except OSError as error:
+                    failures.append(f"{path} (backup={backup}): {error}")
+            if failures:
+                raise RuntimeError(f"Rollback failed. Recovery directory: {directory}\n" + "\n".join(failures))
+            preserve = False
             raise
+    finally:
+        if not preserve:
+            shutil.rmtree(directory)
 
 
 

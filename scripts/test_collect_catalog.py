@@ -76,6 +76,28 @@ class CollectorTests(unittest.TestCase):
             entry = json.loads((root / "catalog.json").read_text())["entries"][0]
             self.assertEqual(entry["identifiers"], ["cstr6suwn9.skadnetwork"])
 
+    def test_double_failure_preserves_backup_and_reports_path(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            catalog = root / "catalog.json"
+            catalog.write_bytes(b"original")
+            document = root / "vendor.md"
+            document.write_bytes(b"uncommitted")
+            replace = Path.replace
+
+            def fail_catalog_and_rollback(path, destination):
+                if destination == catalog or path.suffix == ".old":
+                    raise OSError("write failed")
+                return replace(path, destination)
+
+            with patch.object(Path, "replace", fail_catalog_and_rollback):
+                with self.assertRaises(RuntimeError) as caught:
+                    replace_files({document: "new", catalog: "{}"})
+            backup = next(file for file in root.glob(".skan-stage-*/*.old")
+                          if file.read_bytes() == b"uncommitted")
+            self.assertIn(str(backup.resolve()), str(caught.exception))
+            self.assertEqual(catalog.read_bytes(), b"original")
+
     def test_catalog_failure_restores_vendor_document(self):
         with TemporaryDirectory() as temp:
             catalog = Path(temp) / "catalog.json"
