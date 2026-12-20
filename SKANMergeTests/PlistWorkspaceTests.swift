@@ -109,5 +109,11 @@ final class PlistWorkspaceTests: XCTestCase {
         model.save()
         XCTAssertEqual(try Data(contentsOf: url), external)
         XCTAssertEqual(model.logs.last?.isError, true)
+        XCTAssertTrue(model.logs.last?.message.contains("기존 탭을 닫고 파일을 다시 열어") == true)
+        model.open(url)
+        XCTAssertEqual(model.current?.originalData, initial)
+        model.closeCurrent()
+        model.open(url)
+        XCTAssertEqual(model.current?.originalData, external)
     }
 }

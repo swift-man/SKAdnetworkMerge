@@ -6,7 +6,7 @@ enum PlistEditError: LocalizedError {
         switch self {
         case .invalidRoot: "최상위 값이 dictionary인 Info.plist 파일이 필요합니다."
         case .invalidItems: "SKAdNetworkItems는 dictionary 배열이어야 합니다. 원본을 확인하세요."
-        case .changedOnDisk: "파일이 다른 앱에서 변경됐습니다. 다시 열어 변경사항을 확인하세요."
+        case .changedOnDisk: "다른 앱에서 파일을 변경했습니다. 필요한 결과를 먼저 복사한 다음 기존 탭을 닫고 파일을 다시 열어 최신 내용을 확인하세요."
         }
     }
 }
