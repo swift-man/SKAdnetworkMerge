@@ -11,12 +11,13 @@ struct CatalogManagerView: View {
     @State private var fetching = false
 
     @State private var baseline: CatalogEntry?
-    @State private var loadedInput = ""
-    @State private var loadedURL = ""
+    @State private var loaded = CatalogDraft()
+    @State private var confirmClose = false
     @State private var conflict = false
     @State private var pendingSource: String?
     @State private var pendingFetch: AdService?
-    private var hasEdits: Bool { input != loadedInput || sourceURL != loadedURL }
+    private var draft: CatalogDraft { CatalogDraft(input: input, sourceURL: sourceURL) }
+    private var hasEdits: Bool { draft != loaded }
     private var sourceSelection: Binding<String> {
         Binding(get: { sourceID }, set: { next in
             guard next != sourceID else { return }
@@ -30,7 +31,14 @@ struct CatalogManagerView: View {
         let ids = Set(SKAdNetworkIdentifierExtractor().extract(from: input))
         let invalid = ids.filter { !AdCatalog.validID($0) }.sorted()
         VStack(alignment: .leading, spacing: 14) {
-            HStack { Text("광고 데이터 관리").font(.title2); Spacer(); Button("닫기") { dismiss() } }
+            HStack {
+                Text("광고 데이터 관리").font(.title2)
+                Spacer()
+                Button("닫기") {
+                    if hasEdits { confirmClose = true }
+                    else { dismiss() }
+                }.keyboardShortcut(.cancelAction)
+            }
             HStack {
                 TextField("GitHub owner/repo", text: $model.repository)
                 Button("동기화") { Task { await model.sync() } }.disabled(model.isSyncing)
@@ -79,8 +87,7 @@ struct CatalogManagerView: View {
                         guard baseline == currentEntry else { reconcile(); return }
                         try model.verifySource(id: sourceID, sourceURL: sourceURL, text: input)
                         baseline = currentEntry
-                        loadedInput = input
-                        loadedURL = sourceURL
+                        loaded = draft
                         errorMessage = "등록 완료"
                         reviewed = false
                     } catch { errorMessage = error.localizedDescription }
@@ -94,6 +101,11 @@ struct CatalogManagerView: View {
             .onChange(of: input) { reviewed = false }
             .onChange(of: sourceURL) { reviewed = false }
             .onAppear { loadSource() }
+            .interactiveDismissDisabled(hasEdits)
+            .alert("등록하지 않은 목록과 출처 URL을 버리고 닫을까요?", isPresented: $confirmClose) {
+                Button("계속 편집", role: .cancel) {}
+                Button("버리고 닫기", role: .destructive) { dismiss() }
+            }
             .alert("등록하지 않은 입력을 버리고 업체를 전환할까요?", isPresented: Binding(
                 get: { pendingSource != nil },
                 set: { if !$0 { pendingSource = nil } }
@@ -150,8 +162,7 @@ struct CatalogManagerView: View {
             input = candidate.identifiers.joined(separator: "\n")
             errorMessage = "공식 수집 후보 · 수집일 \(candidate.collectedAt.prefix(10)) · 검토 후 등록하세요."
         }
-        loadedInput = input
-        loadedURL = sourceURL
+        loaded = draft
     }
 
     private func startFetch(_ service: AdService) {
@@ -173,7 +184,10 @@ struct CatalogManagerView: View {
             _ = try JSONSerialization.jsonObject(with: data)
             let text = String(decoding: data, as: UTF8.self)
             guard !SKAdNetworkIdentifierExtractor().extract(from: text).isEmpty else { throw CatalogError.invalid }
-            guard service.id == sourceID, initial == currentEntry else { return }
+            guard CatalogDraft.acceptsResponse(from: service.id, initial: initial, selected: sourceID, current: currentEntry) else {
+                model.log("\(service.name) 수집 중 검토 대상 또는 카탈로그가 변경되어 응답을 적용하지 않았습니다.")
+                return
+            }
             errorMessage = "공식 JSON 수집 완료. 목록을 검토하세요."
             input = text
             sourceURL = service.sourceURL

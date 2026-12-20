@@ -2,6 +2,26 @@ import XCTest
 @testable import SKANMerge
 
 final class CatalogTests: XCTestCase {
+    func testDraftDetectsURLAndInputChangesIndependently() {
+        let loaded = CatalogDraft(input: "original", sourceURL: "https://example.com")
+        var draft = loaded
+        draft.sourceURL += "/new"
+        XCTAssertNotEqual(draft, loaded)
+        draft = loaded
+        draft.input = ""
+        XCTAssertNotEqual(draft, loaded)
+        draft.input = loaded.input
+        XCTAssertEqual(draft, loaded)
+    }
+
+    func testCollectionRequiresSameSourceAndBaseline() {
+        let before = entry("admob", identifiers: ["cstr6suwn9.skadnetwork"])
+        let after = entry("admob", identifiers: ["4dzt52r2t5.skadnetwork"])
+        XCTAssertTrue(CatalogDraft.acceptsResponse(from: "admob", initial: before, selected: "admob", current: before))
+        XCTAssertFalse(CatalogDraft.acceptsResponse(from: "admob", initial: before, selected: "admob", current: after))
+        XCTAssertFalse(CatalogDraft.acceptsResponse(from: "admob", initial: nil, selected: "applovin", current: nil))
+    }
+
     private func entry(_ id: String, identifiers: [String]) -> CatalogEntry {
         CatalogEntry(id: id, sourceURL: "https://example.com/official", verifiedAt: "2026-09-10T00:00:00Z", identifiers: identifiers)
     }
