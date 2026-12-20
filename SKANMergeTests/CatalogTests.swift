@@ -44,6 +44,43 @@ final class CatalogTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedCacheReadBlocksSyncAndLocalWrites() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("catalog.json")
+        let original = Data(#"{"pending":["admob"],"catalog":null}"#.utf8)
+        try original.write(to: url)
+        let model = PlistWorkspaceModel(store: CatalogStore(directory: directory))
+        await model.sync { _ in
+            XCTFail("Unexpected fetch after cache read failure")
+            return .empty
+        }
+        XCTAssertThrowsError(try model.verifySource(id: "admob", sourceURL: "https://example.com", text: "cstr6suwn9.skadnetwork"))
+        XCTAssertEqual(try Data(contentsOf: url), original)
+    }
+
+    @MainActor
+    func testLegacyEscapingPreservesPendingEntriesAcrossSync() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = CatalogStore(directory: directory)
+        var local = entry("admob", identifiers: ["cstr6suwn9.skadnetwork"])
+        local.sourceURL = "https://example.com/old path"
+        let cache = CatalogStore.Cache(catalog: AdCatalog(version: "1", entries: [local]), pending: ["admob"])
+        try JSONEncoder().encode(cache).write(to: directory.appendingPathComponent("catalog.json"))
+        let model = PlistWorkspaceModel(store: store)
+        let remote = entry("admob", identifiers: ["4dzt52r2t5.skadnetwork"])
+        await model.sync { _ in AdCatalog(version: "2", entries: [remote]) }
+        local.sourceURL = "https://example.com/old%20path"
+        let saved = try store.loadCache()
+        XCTAssertEqual(saved.catalog.entries, [local])
+        XCTAssertEqual(saved.pending, ["admob"])
+        XCTAssertEqual(saved.catalog.version, "2")
+    }
+
+    @MainActor
     func testPendingEditsSurviveRestartUntilPublished() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

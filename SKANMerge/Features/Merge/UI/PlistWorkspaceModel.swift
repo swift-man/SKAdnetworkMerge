@@ -33,6 +33,7 @@ final class PlistWorkspaceModel {
         didSet { UserDefaults.standard.set(repository, forKey: "catalogRepository") }
     }
     private var pending: Set<String> = []
+    private var cacheReadFailed = false
     private let store: CatalogStore
 
     init(store: CatalogStore = CatalogStore()) {
@@ -42,11 +43,11 @@ final class PlistWorkspaceModel {
             let cache = try store.loadCache()
             catalog = cache.catalog
             pending = cache.pending
-        }
-        catch {
-            if FileManager.default.fileExists(atPath: store.directory.appendingPathComponent("catalog.json").path) {
-                log("캐시 불러오기 실패: \(error.localizedDescription)", error: true)
-            }
+        } catch CocoaError.fileReadNoSuchFile {
+            // First launch has no cache.
+        } catch {
+            cacheReadFailed = true
+            log("캐시 불러오기 실패: \(error.localizedDescription) \(CatalogError.cacheProtected.localizedDescription)", error: true)
         }
     }
 
@@ -172,6 +173,10 @@ final class PlistWorkspaceModel {
 
     func sync(fetch: (String) async throws -> AdCatalog) async {
         guard !isSyncing else { return }
+        guard !cacheReadFailed else {
+            log(CatalogError.cacheProtected.localizedDescription, error: true)
+            return
+        }
         isSyncing = true
         defer { isSyncing = false }
         log("GitHub 검증 데이터 확인 중…")
@@ -205,6 +210,7 @@ final class PlistWorkspaceModel {
     }
 
     func install(_ incoming: AdCatalog, pending next: Set<String> = []) throws {
+        guard !cacheReadFailed else { throw CatalogError.cacheProtected }
         var newCatalog = incoming
         newCatalog.entries.sort { $0.id < $1.id }
         try newCatalog.validate()

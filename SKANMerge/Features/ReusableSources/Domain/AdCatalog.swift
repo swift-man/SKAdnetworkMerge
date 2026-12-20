@@ -63,11 +63,13 @@ struct AdCatalog: Codable, Equatable {
 }
 
 enum CatalogError: LocalizedError {
+    case cacheProtected
     case rateLimited(Date?)
     case invalidIDs([String])
     case invalid, invalidRepository, http(Int), oversized
     var errorDescription: String? {
         switch self {
+        case .cacheProtected: "기존 캐시 보호를 위해 동기화와 저장을 중단했습니다. 로컬 catalog.json을 복구하거나 별도로 옮긴 뒤 앱을 다시 실행하세요."
         case .rateLimited(let reset):
             "GitHub 요청 한도에 도달했습니다. \(reset?.formatted() ?? "잠시") 후 다시 시도하세요. 마지막 검증 데이터를 유지합니다."
         case .invalidIDs(let ids): "형식 오류 \(ids.count)개: \(ids.prefix(3).joined(separator: ", "))"

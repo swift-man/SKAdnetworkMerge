@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 
 ID = re.compile(r"[a-z0-9]{10}\.skadnetwork", re.I | re.ASCII)
 ROOT = Path(__file__).resolve().parents[1]
+URL_TAIL = r"(?:[a-zA-Z0-9._~!$&'()*+,;=:@/?-]|%[0-9a-fA-F]{2})*"
+SOURCE_URL = re.compile(rf"https://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:[/?]{URL_TAIL})?(?:#{URL_TAIL})?")
 
 
 def extract_ids(payload, source_format):
@@ -160,7 +162,11 @@ def _approve_locked(source_id, root):
     if source is None:
         raise ValueError("Unknown source")
     candidate = json.loads((root / "candidates" / f"{source_id}.json").read_text(encoding="utf-8"))
-    location = urlsplit(candidate["sourceURL"])
+    # urlsplit silently drops tabs/newlines and accepts unescaped path characters.
+    raw = candidate["sourceURL"]
+    if not isinstance(raw, str) or not SOURCE_URL.fullmatch(raw):
+        raise ValueError("Invalid HTTPS source URL")
+    location = urlsplit(raw)
     if location.scheme != "https" or not location.hostname:
         raise ValueError("Expected HTTPS source")
     if location.hostname != urlsplit(source["sourceURL"]).hostname:

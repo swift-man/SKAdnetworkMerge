@@ -70,7 +70,14 @@ class CollectorTests(unittest.TestCase):
             path.write_text(json.dumps(data))
             with self.assertRaisesRegex(ValueError, "host"):
                 approve("admob", root)
-            data["sourceURL"] = "https://example.com"
+            for suffix in ("/bad path", "/bad\ttab", "/bad\n", "/bad%2", "/bad|path"):
+                with self.subTest(suffix=suffix):
+                    data["sourceURL"] = "https://example.com" + suffix
+                    path.write_text(json.dumps(data))
+                    with self.assertRaises(ValueError):
+                        approve("admob", root)
+                    self.assertEqual((root / "catalog.json").read_text(), '{"entries":[]}')
+            data["sourceURL"] = "https://example.com/good%20path?x=1&y=2#section"
             path.write_text(json.dumps(data))
             approve("admob", root)
             entry = json.loads((root / "catalog.json").read_text())["entries"][0]

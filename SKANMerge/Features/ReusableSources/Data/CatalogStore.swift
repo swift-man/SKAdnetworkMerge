@@ -20,9 +20,10 @@ struct CatalogStore {
         let decoder = JSONDecoder()
         let cache = try? decoder.decode(Cache.self, from: data)
         var catalog = try cache?.catalog ?? decoder.decode(AdCatalog.self, from: data)
-        // Older local drafts could persist surrounding whitespace in source URLs.
+        // Reproduce the old URL parser's escaping only for previously saved data.
         for index in catalog.entries.indices {
-            catalog.entries[index].sourceURL = catalog.entries[index].sourceURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            let raw = catalog.entries[index].sourceURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            catalog.entries[index].sourceURL = URL(string: raw)?.absoluteString ?? raw
         }
         try catalog.validate()
         // Legacy caches did not distinguish local edits from remote entries.
