@@ -3,17 +3,22 @@ import XCTest
 
 final class PlistWorkspaceTests: XCTestCase {
     @MainActor
-    func testQuitProtectsUnregisteredCatalogEditsWithoutOpenFiles() async {
+    func testQuitWarningOnlyIncludesUnsavedItems() async {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let model = PlistWorkspaceModel(store: CatalogStore(directory: directory))
-        XCTAssertFalse(model.needsQuitConfirmation)
+        XCTAssertNil(model.quitWarning)
         model.catalogDraft.input = "pending"
-        XCTAssertTrue(model.needsQuitConfirmation)
+        let intro = "종료하면 다음 항목을 잃게 됩니다.\n"
+        XCTAssertEqual(model.quitWarning, intro + "등록하지 않은 광고 목록")
         model.loadedDraft = model.catalogDraft
-        XCTAssertFalse(model.needsQuitConfirmation)
+        XCTAssertNil(model.quitWarning)
         model.catalogDraft.sourceURL = "https://example.com"
-        XCTAssertTrue(model.needsQuitConfirmation)
+        XCTAssertEqual(model.quitWarning, intro + "등록하지 않은 출처 URL")
+        model.newFile()
+        XCTAssertEqual(model.quitWarning, intro + "등록하지 않은 출처 URL\n저장하지 않은 파일 변경사항")
+        model.loadedDraft = model.catalogDraft
+        XCTAssertEqual(model.quitWarning, intro + "저장하지 않은 파일 변경사항")
     }
 
     func testConcurrentWritersOnlyCommitOnce() async throws {

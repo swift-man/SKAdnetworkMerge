@@ -21,8 +21,13 @@ final class PlistWorkspaceModel {
     var catalogDraft = CatalogDraft()
     var loadedDraft = CatalogDraft()
     var hasCatalogEdits: Bool { catalogDraft != loadedDraft }
-    var needsQuitConfirmation: Bool {
-        hasCatalogEdits || documents.contains { isDirty($0) }
+    var quitWarning: String? {
+        var losses: [String] = []
+        if catalogDraft.input != loadedDraft.input { losses.append("등록하지 않은 광고 목록") }
+        if catalogDraft.sourceURL != loadedDraft.sourceURL { losses.append("등록하지 않은 출처 URL") }
+        if documents.contains(where: { isDirty($0) }) { losses.append("저장하지 않은 파일 변경사항") }
+        guard !losses.isEmpty else { return nil }
+        return "종료하면 다음 항목을 잃게 됩니다.\n" + losses.joined(separator: "\n")
     }
     var repository: String {
         didSet { UserDefaults.standard.set(repository, forKey: "catalogRepository") }
