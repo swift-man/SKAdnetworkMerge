@@ -149,19 +149,30 @@ def collect(root=ROOT):
     return 1 if failures else 0
 
 
-def approve(source_id, root=ROOT):
+def review(source_id, root=ROOT):
+    if not re.fullmatch(r"[a-z0-9-]+", source_id):
+        raise ValueError("Invalid source ID")
+    data = (root / "candidates" / f"{source_id}.json").read_bytes()
+    print(data.decode("utf-8"))
+    print("SHA256:", hashlib.sha256(data).hexdigest())
+
+
+def approve(source_id, reviewed_sha256, root=ROOT):
     # Lock a stable inode: the catalog itself is replaced during publication.
     with (root / ".skan-approval.lock").open("a", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        _approve_locked(source_id, root)
+        _approve_locked(source_id, reviewed_sha256, root)
 
 
-def _approve_locked(source_id, root):
+def _approve_locked(source_id, reviewed_sha256, root):
     sources = json.loads((root / "sources.json").read_text(encoding="utf-8"))
     source = next((item for item in sources if item["id"] == source_id), None)
     if source is None:
         raise ValueError("Unknown source")
-    candidate = json.loads((root / "candidates" / f"{source_id}.json").read_text(encoding="utf-8"))
+    data = (root / "candidates" / f"{source_id}.json").read_bytes()
+    if hashlib.sha256(data).hexdigest() != reviewed_sha256:
+        raise ValueError("Candidate changed or digest mismatch; review the candidate again")
+    candidate = json.loads(data.decode("utf-8"))
     # urlsplit silently drops tabs/newlines and accepts unescaped path characters.
     raw = candidate["sourceURL"]
     if not isinstance(raw, str) or not SOURCE_URL.fullmatch(raw):
@@ -194,9 +205,13 @@ def _approve_locked(source_id, root):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--approve", metavar="SOURCE_ID", help="Explicitly confirm a reviewed candidate")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--review", metavar="SOURCE_ID", help="Show candidate and SHA256 together")
+    modes.add_argument("--approve", nargs=2, metavar=("SOURCE_ID", "SHA256"), help="Confirm a reviewed candidate")
     args = parser.parse_args()
-    if args.approve:
-        approve(args.approve)
+    if args.review is not None:
+        review(args.review)
+    elif args.approve:
+        approve(*args.approve)
     else:
         sys.exit(collect())

@@ -45,7 +45,7 @@ jobs:
           for ref in $(git for-each-ref --format='%(refname:short)' "refs/remotes/origin/$prefix" "refs/remotes/origin/$prefix-*"); do
             branch=${ref#origin/}
             tip=$(git rev-parse "$ref")
-            state=$(gh pr list --head "$branch" --base "$BASE" --state all --json headRefOid,state --jq "[.[] | select(.headRefOid == \"$tip\") | .state] | $priority")
+            state=$(gh pr list --head "$branch" --base "$BASE" --state all --limit 1000 --json headRefOid,state --jq "[.[] | select(.headRefOid == \"$tip\") | .state] | $priority")
             if [ "$state" = CLOSED ] && [ "$branch" = "$prefix" ]; then
               git archive "$ref" candidates/ | tar -x -C "$snapshot"
               if [ "$(batch_for "$snapshot/candidates")" = "$batch" ]; then

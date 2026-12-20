@@ -7,18 +7,37 @@ final class PlistWorkspaceTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let model = PlistWorkspaceModel(store: CatalogStore(directory: directory))
-        XCTAssertNil(model.quitWarning)
+        let delegate = WorkspaceAppDelegate()
+        delegate.model = model
+        XCTAssertNil(delegate.quitWarning)
         model.catalogDraft.input = "pending"
         let intro = "종료하면 다음 항목을 잃게 됩니다.\n"
-        XCTAssertEqual(model.quitWarning, intro + "등록하지 않은 광고 목록")
+        XCTAssertEqual(delegate.quitWarning, intro + "등록하지 않은 광고 목록")
         model.loadedDraft = model.catalogDraft
-        XCTAssertNil(model.quitWarning)
+        XCTAssertNil(delegate.quitWarning)
         model.catalogDraft.sourceURL = "https://example.com"
-        XCTAssertEqual(model.quitWarning, intro + "등록하지 않은 출처 URL")
+        XCTAssertEqual(delegate.quitWarning, intro + "등록하지 않은 출처 URL")
         model.newFile()
-        XCTAssertEqual(model.quitWarning, intro + "등록하지 않은 출처 URL\n저장하지 않은 파일 변경사항")
+        XCTAssertEqual(delegate.quitWarning, intro + "등록하지 않은 출처 URL\n저장하지 않은 파일 변경사항")
         model.loadedDraft = model.catalogDraft
-        XCTAssertEqual(model.quitWarning, intro + "저장하지 않은 파일 변경사항")
+        XCTAssertEqual(delegate.quitWarning, intro + "저장하지 않은 파일 변경사항")
+        let text = MergeWorkspaceViewModel()
+        delegate.textModel = text
+        text.tabs[0].text = "draft"
+        XCTAssertEqual(delegate.quitWarning, intro + "저장하지 않은 파일 변경사항\n텍스트 병합 입력")
+    }
+
+    @MainActor
+    func testQuitProtectsUnselectedTextEvenWithoutValidIDs() async {
+        let delegate = WorkspaceAppDelegate()
+        let text = MergeWorkspaceViewModel()
+        delegate.textModel = text
+        text.tabs[0].text = "draft"
+        text.addTab()
+        XCTAssertFalse(text.hasMergedIdentifiers)
+        XCTAssertEqual(delegate.quitWarning, "종료하면 다음 항목을 잃게 됩니다.\n텍스트 병합 입력")
+        text.tabs[0].text = ""
+        XCTAssertNil(delegate.quitWarning)
     }
 
     func testConcurrentWritersOnlyCommitOnce() async throws {

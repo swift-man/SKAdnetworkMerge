@@ -16,6 +16,7 @@ struct SKANMergeApp: App {
         .commands { WorkspaceCommands() }
         Window("텍스트 병합", id: "text-merge") {
             MergeWorkspaceView(viewModel: textViewModel)
+                .onAppear { appDelegate.textModel = textViewModel }
         }
         .defaultSize(width: 1200, height: 720)
     }
@@ -54,9 +55,18 @@ private struct WorkspaceCommands: Commands {
 @MainActor
 final class WorkspaceAppDelegate: NSObject, NSApplicationDelegate {
     weak var model: PlistWorkspaceModel?
+    weak var textModel: MergeWorkspaceViewModel?
+
+    var quitWarning: String? {
+        var losses = model?.unsavedItems ?? []
+        if textModel?.tabs.contains(where: { !$0.text.isEmpty }) == true {
+            losses.append("텍스트 병합 입력")
+        }
+        return losses.isEmpty ? nil : "종료하면 다음 항목을 잃게 됩니다.\n" + losses.joined(separator: "\n")
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let warning = model?.quitWarning else { return .terminateNow }
+        guard let warning = quitWarning else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "저장하지 않은 변경사항이 있습니다."
         alert.informativeText = warning

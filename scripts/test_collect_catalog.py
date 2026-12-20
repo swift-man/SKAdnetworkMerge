@@ -1,10 +1,17 @@
 import unittest
+import hashlib
+import io
+from contextlib import redirect_stdout
 from concurrent.futures import ProcessPoolExecutor
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from collect_catalog import approve, extract_ids, write_candidate, candidate_batch, replace_files
+from collect_catalog import approve, review, extract_ids, write_candidate, candidate_batch, replace_files
+
+
+def digest(root, source_id):
+    return hashlib.sha256((root / "candidates" / f"{source_id}.json").read_bytes()).hexdigest()
 
 
 class CollectorTests(unittest.TestCase):
@@ -20,15 +27,36 @@ class CollectorTests(unittest.TestCase):
                 write_candidate(root / "candidates" / (source["id"] + ".json"),
                                 dict(source, identifiers=["cstr6suwn9.skadnetwork"]))
             with ProcessPoolExecutor(max_workers=2) as pool:
-                tasks = [pool.submit(approve, source["id"], root) for source in sources]
+                tasks = [pool.submit(approve, source["id"], digest(root, source["id"]), root) for source in sources]
                 for task in tasks:
                     task.result(timeout=30)
             catalog = json.loads((root / "catalog.json").read_text())
             self.assertEqual([row["id"] for row in catalog["entries"]], ["admob", "applovin"])
 
-            approve("admob", root)
+            approve("admob", digest(root, "admob"), root)
             updated = json.loads((root / "catalog.json").read_text())
             self.assertEqual([row["id"] for row in updated["entries"]], ["admob", "applovin"])
+
+    def test_candidate_replaced_after_review_is_not_published(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "candidates").mkdir()
+            source = {"id": "admob", "name": "AdMob", "sourceURL": "https://example.com"}
+            (root / "sources.json").write_text(json.dumps([source]))
+            (root / "catalog.json").write_text('{"entries":[]}')
+            path = root / "candidates/admob.json"
+            write_candidate(path, dict(source, identifiers=["cstr6suwn9.skadnetwork"]))
+            output = io.StringIO()
+            with redirect_stdout(output):
+                review("admob", root)
+            self.assertIn("cstr6suwn9.skadnetwork", output.getvalue())
+            reviewed = output.getvalue().split()[-1]
+            self.assertEqual(reviewed, digest(root, "admob"))
+            write_candidate(path, dict(source, identifiers=["4dzt52r2t5.skadnetwork"]))
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                approve("admob", reviewed, root)
+            self.assertEqual((root / "catalog.json").read_text(), '{"entries":[]}')
+            self.assertFalse((root / "vendors").exists())
 
     def test_xml_comments_excluded(self):
         page = ("<pre>SKAdNetworkItems &lt;!--\n&lt;string&gt;4dzt52r2t5.skadnetwork&lt;/string&gt;\n--&gt;"
@@ -65,21 +93,21 @@ class CollectorTests(unittest.TestCase):
             data = {"id": "admob", "sourceURL": "http://example.com", "identifiers": ["CSTR6SUWN9.skadnetwork", "cstr6suwn9.skadnetwork"]}
             path.write_text(json.dumps(data))
             with self.assertRaises(ValueError):
-                approve("admob", root)
+                approve("admob", digest(root, "admob"), root)
             data["sourceURL"] = "https://other.example.com"
             path.write_text(json.dumps(data))
             with self.assertRaisesRegex(ValueError, "host"):
-                approve("admob", root)
+                approve("admob", digest(root, "admob"), root)
             for suffix in ("/bad path", "/bad\ttab", "/bad\n", "/bad%2", "/bad|path"):
                 with self.subTest(suffix=suffix):
                     data["sourceURL"] = "https://example.com" + suffix
                     path.write_text(json.dumps(data))
                     with self.assertRaises(ValueError):
-                        approve("admob", root)
+                        approve("admob", digest(root, "admob"), root)
                     self.assertEqual((root / "catalog.json").read_text(), '{"entries":[]}')
             data["sourceURL"] = "https://example.com/good%20path?x=1&y=2#section"
             path.write_text(json.dumps(data))
-            approve("admob", root)
+            approve("admob", digest(root, "admob"), root)
             entry = json.loads((root / "catalog.json").read_text())["entries"][0]
             self.assertEqual(entry["identifiers"], ["cstr6suwn9.skadnetwork"])
 
