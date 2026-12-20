@@ -2,6 +2,18 @@ import XCTest
 @testable import SKANMerge
 
 final class SKAdNetworkMergerTests: XCTestCase {
+    @MainActor
+    func testCopyFeedbackTracksMergedContent() async {
+        struct TestClipboard: PasteboardWriting { func copy(_ string: String) {} }
+        let model = MergeWorkspaceViewModel(pasteboardService: TestClipboard())
+        model.tabs[0].text = "cstr6suwn9.skadnetwork"
+        model.copyMergedOutput()
+        model.tabs[0].text += " cstr6suwn9.skadnetwork"
+        XCTAssertFalse(model.copyFeedbackMessage.isEmpty)
+        model.tabs[0].text += " 4dzt52r2t5.skadnetwork"
+        XCTAssertTrue(model.copyFeedbackMessage.isEmpty)
+    }
+
     func testTextMergeReportsInvalidLengthsWithoutChangingOutput() {
         let result = SKAdNetworkMerger().merge(snippets: [
             "short.skadnetwork cstr6suwn9.skadnetwork short.skadnetwork toolong1234.skadnetwork"

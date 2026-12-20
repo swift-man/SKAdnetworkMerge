@@ -44,7 +44,11 @@ final class MergeWorkspaceViewModel {
         }
         cache = updated
         counts = updated.mapValues { $0.ids.count }
-        mergedResult = MergedSKAdNetworkItems(identifiers: Set(updated.values.flatMap { $0.ids }).sorted())
+        let result = MergedSKAdNetworkItems(identifiers: Set(updated.values.flatMap { $0.ids }).sorted())
+        if result != mergedResult {
+            mergedResult = result
+            copyFeedbackMessage = ""
+        }
     }
 
     var hasMergedIdentifiers: Bool {
