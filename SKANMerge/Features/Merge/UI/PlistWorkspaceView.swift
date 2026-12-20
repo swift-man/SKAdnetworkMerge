@@ -3,7 +3,8 @@ import SwiftUI
 struct PlistWorkspaceView: View {
     @Bindable var model: PlistWorkspaceModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var previewMode = "소스"
+    private enum PreviewMode: Hashable { case changes, original }
+    @State private var previewMode: PreviewMode = .changes
 
     @State private var previewCache = PreviewCache()
     @State private var index = 0
@@ -50,7 +51,7 @@ struct PlistWorkspaceView: View {
         }
         .onChange(of: model.selectedID) {
             index = 0
-            previewMode = "소스"
+            previewMode = .changes
         }
         .sheet(isPresented: $model.showCatalog) { CatalogManagerView(model: model) }
         .task { if !model.repository.isEmpty { await model.sync() } }
@@ -110,7 +111,7 @@ struct PlistWorkspaceView: View {
 
     @ViewBuilder private var editor: some View {
         if let document = model.current {
-            let preview = previewCache.value(document, ids: model.requestedIDs(for: document), originalOnly: previewMode == "원본")
+            let preview = previewCache.value(document, ids: model.requestedIDs(for: document), originalOnly: previewMode == .original)
             let result = preview.result
             let lines = preview.lines
             let targets = preview.targets
@@ -122,8 +123,8 @@ struct PlistWorkspaceView: View {
                         .lineLimit(1).truncationMode(.middle).help(document.url?.path ?? "")
                     Spacer()
                     Picker("미리보기", selection: $previewMode) {
-                        Text("변경사항").tag("소스")
-                        Text("원본").tag("원본")
+                        Text("변경사항").tag(PreviewMode.changes)
+                        Text("원본").tag(PreviewMode.original)
                     }.labelsHidden().pickerStyle(.segmented).frame(width: 148)
                 }.font(.callout).padding(8)
                 Divider()

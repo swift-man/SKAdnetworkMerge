@@ -92,6 +92,7 @@ struct CatalogManagerView: View {
                         guard baseline == currentEntry else { reconcile(); return }
                         try model.verifySource(id: sourceID, sourceURL: sourceURL, text: input)
                         baseline = currentEntry
+                        if let baseline { sourceURL = baseline.sourceURL }
                         model.loadedDraft = model.catalogDraft
                         errorMessage = "등록 완료"
                         reviewed = false

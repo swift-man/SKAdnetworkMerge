@@ -48,7 +48,8 @@ struct AdCatalog: Codable, Equatable {
         let formatter = ISO8601DateFormatter()
         for entry in entries {
             guard AdService.all.contains(where: { $0.id == entry.id }),
-                  let url = URL(string: entry.sourceURL), url.scheme == "https", url.host != nil,
+                  let url = URL(string: entry.sourceURL, encodingInvalidCharacters: false),
+                  url.scheme == "https", let host = url.host, !host.isEmpty,
                   formatter.date(from: entry.verifiedAt) != nil,
                   !entry.identifiers.isEmpty,
                   entry.identifiers.allSatisfy(Self.validID)

@@ -17,13 +17,16 @@ struct CatalogStore {
     func loadCache() throws -> Cache {
         let data = try Data(contentsOf: directory.appendingPathComponent("catalog.json"))
         guard data.count <= 5_000_000 else { throw CatalogError.oversized }
-        if let cache = try? JSONDecoder().decode(Cache.self, from: data) {
-            try cache.catalog.validate()
-            return cache
+        let decoder = JSONDecoder()
+        let cache = try? decoder.decode(Cache.self, from: data)
+        var catalog = try cache?.catalog ?? decoder.decode(AdCatalog.self, from: data)
+        // Older local drafts could persist surrounding whitespace in source URLs.
+        for index in catalog.entries.indices {
+            catalog.entries[index].sourceURL = catalog.entries[index].sourceURL.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        try catalog.validate()
         // Legacy caches did not distinguish local edits from remote entries.
-        let legacy = try decode(data)
-        return Cache(catalog: legacy, pending: Set(legacy.entries.map(\.id)))
+        return Cache(catalog: catalog, pending: cache?.pending ?? Set(catalog.entries.map(\.id)))
     }
 
     func decode(_ data: Data) throws -> AdCatalog {

@@ -26,6 +26,23 @@ final class CatalogTests: XCTestCase {
         CatalogEntry(id: id, sourceURL: "https://example.com/official", verifiedAt: "2026-09-10T00:00:00Z", identifiers: identifiers)
     }
 
+    func testOnlyLocalCacheRepairsSurroundingURLWhitespace() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = CatalogStore(directory: directory)
+        let original = entry("admob", identifiers: ["cstr6suwn9.skadnetwork"])
+        var catalog = AdCatalog(version: "1", entries: [original])
+        catalog.entries[0].sourceURL += " \n"
+        let data = try JSONEncoder().encode(catalog)
+        XCTAssertThrowsError(try store.decode(data))
+        try data.write(to: directory.appendingPathComponent("catalog.json"))
+        XCTAssertEqual(try store.loadCache().catalog.entries, [original])
+        XCTAssertEqual(try store.loadCache().pending, ["admob"])
+        catalog.entries[0].sourceURL = "https://example.com/bad path"
+        XCTAssertThrowsError(try catalog.validate())
+    }
+
     @MainActor
     func testPendingEditsSurviveRestartUntilPublished() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -33,7 +50,8 @@ final class CatalogTests: XCTestCase {
         let store = CatalogStore(directory: directory)
         let initial = PlistWorkspaceModel(store: store)
         let local = "cstr6suwn9.skadnetwork"
-        try initial.verifySource(id: "admob", sourceURL: "https://example.com", text: local)
+        try initial.verifySource(id: "admob", sourceURL: " \nhttps://example.com \t", text: local)
+        XCTAssertEqual(initial.catalog.entries.first?.sourceURL, "https://example.com")
         let model = PlistWorkspaceModel(store: store)
         let approved = model.catalog
         await model.sync { _ in .empty }

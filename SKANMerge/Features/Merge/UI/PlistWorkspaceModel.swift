@@ -253,7 +253,8 @@ final class PlistWorkspaceModel {
         let invalid = ids.filter { !AdCatalog.validID($0) }
         guard invalid.isEmpty else { throw CatalogError.invalidIDs(invalid) }
         let date = ISO8601DateFormatter().string(from: Date())
-        let entry = CatalogEntry(id: id, sourceURL: sourceURL, verifiedAt: date, identifiers: ids)
+        let trimmedURL = sourceURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let entry = CatalogEntry(id: id, sourceURL: trimmedURL, verifiedAt: date, identifiers: ids)
         var updated = catalog
         updated.version = date
         updated.entries.removeAll { $0.id == id }
