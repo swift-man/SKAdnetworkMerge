@@ -2,6 +2,16 @@ import XCTest
 @testable import SKANMerge
 
 final class PlistDocumentTests: XCTestCase {
+    func testLegacyConversionOnlyOnChange() throws {
+        let data = Data("{ Name = App; }".utf8)
+        let document = try PlistDocument(data: data)
+        XCTAssertTrue(document.isLegacy)
+        XCTAssertEqual(try document.output(for: []), data)
+        let output = try document.output(for: [newID])
+        XCTAssertTrue(output.starts(with: Data("<?xml".utf8)))
+        XCTAssertEqual(try PlistDocument(data: output).existingIDs, [newID])
+    }
+
     private let existingID = "cstr6suwn9.skadnetwork"
     private let newID = "4dzt52r2t5.skadnetwork"
 

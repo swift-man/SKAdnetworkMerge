@@ -34,6 +34,7 @@ struct PlistDocument: Identifiable {
     }
 
     var title: String { url?.lastPathComponent ?? "새 Info.plist" }
+    var isLegacy: Bool { format == .openStep }
     var existingItems: [[String: Any]] { root["SKAdNetworkItems"] as? [[String: Any]] ?? [] }
     var existingIDs: [String] { existingItems.compactMap { $0["SKAdNetworkIdentifier"] as? String } }
     var duplicateCount: Int { existingIDs.count - normalizedIDs.count }
@@ -52,7 +53,7 @@ struct PlistDocument: Identifiable {
         if !added.isEmpty {
             result["SKAdNetworkItems"] = existingItems + added.map { ["SKAdNetworkIdentifier": $0] }
         }
-        return try PropertyListSerialization.data(fromPropertyList: result, format: xmlPreview ? .xml : format, options: 0)
+        return try PropertyListSerialization.data(fromPropertyList: result, format: xmlPreview || isLegacy ? .xml : format, options: 0)
     }
 
     func preview(for identifiers: [String]) -> String {

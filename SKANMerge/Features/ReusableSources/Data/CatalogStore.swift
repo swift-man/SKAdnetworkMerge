@@ -44,9 +44,20 @@ struct CatalogStore {
     static func requestURL(repository: String) throws -> URL {
         let parts = repository.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 2,
-              parts.allSatisfy({ $0.range(of: "^[A-Za-z0-9_.-]+$", options: .regularExpression) != nil }),
-              !parts.contains("."), !parts.contains("..") else { throw CatalogError.invalidRepository }
-        return URL(string: "https://api.github.com/repos/\(repository)/contents/catalog.json")!
+              parts.allSatisfy({ $0.range(of: #"\A[A-Za-z0-9_.-]+\z"#, options: .regularExpression) != nil }),
+              !parts.contains("."), !parts.contains(".."),
+              let url = URL(string: "https://api.github.com/repos/\(repository)/contents/catalog.json")
+        else { throw CatalogError.invalidRepository }
+        return url
+    }
+
+    static func responseError(_ response: HTTPURLResponse) -> CatalogError {
+        guard [403, 429].contains(response.statusCode),
+              response.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"
+        else { return .http(response.statusCode) }
+        let reset = response.value(forHTTPHeaderField: "X-RateLimit-Reset")
+            .flatMap(Int.init).map { Date(timeIntervalSince1970: Double($0)) }
+        return .rateLimited(reset)
     }
 
     func fetch(repository: String) async throws -> AdCatalog {
@@ -54,9 +65,8 @@ struct CatalogStore {
         request.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 30
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw CatalogError.http((response as? HTTPURLResponse)?.statusCode ?? 0)
-        }
+        guard let http = response as? HTTPURLResponse else { throw CatalogError.http(0) }
+        guard http.statusCode == 200 else { throw Self.responseError(http) }
         return try decode(data)
     }
 }

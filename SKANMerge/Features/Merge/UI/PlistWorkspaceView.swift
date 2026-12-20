@@ -139,9 +139,9 @@ struct PlistWorkspaceView: View {
                 }
                 PlistSourceView(lines: lines, target: targets.isEmpty ? nil : targets[position])
                     .id(document.id)
-                    .onChange(of: result) { index = 0; previewMode = "소스" }
+                    .onChange(of: result) { index = 0 }
                     .onChange(of: document.id) { index = 0; previewMode = "소스" }
-                Text("정규화된 XML 미리보기 · 저장 시 XML 공백과 주석은 재작성될 수 있습니다.")
+                Text(document.isLegacy ? "OpenStep 문서입니다. 변경사항을 저장하면 XML로 변환됩니다." : "정규화된 XML 미리보기 · 저장 시 XML 공백과 주석은 재작성될 수 있습니다.")
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 6)
                 Divider()
                 HStack {

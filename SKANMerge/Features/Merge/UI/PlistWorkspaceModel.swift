@@ -150,6 +150,7 @@ final class PlistWorkspaceModel {
             let saved = try PlistDocument(data: output, url: destination)
             documents[index] = saved
             selectedID = saved.id
+            if document.isLegacy && !saved.isLegacy { log("OpenStep 문서를 XML로 변환했습니다.") }
             log("\(destination.lastPathComponent) 저장 완료 · 저장된 항목을 새 원본으로 확정 · 선택 초기화")
         } catch { log("저장 실패: \(error.localizedDescription)", error: true) }
     }
@@ -192,7 +193,9 @@ final class PlistWorkspaceModel {
         catch { log("동기화 실패: \(error.localizedDescription)", error: true) }
     }
 
-    func install(_ newCatalog: AdCatalog, pending next: Set<String> = []) throws {
+    func install(_ incoming: AdCatalog, pending next: Set<String> = []) throws {
+        var newCatalog = incoming
+        newCatalog.entries.sort { $0.id < $1.id }
         try newCatalog.validate()
         let before = Set(catalog.entries.flatMap(\.identifiers))
         let after = Set(newCatalog.entries.flatMap(\.identifiers))
@@ -227,7 +230,9 @@ final class PlistWorkspaceModel {
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(catalog).write(to: url, options: .atomic)
+            var exported = catalog
+            exported.entries.sort { $0.id < $1.id }
+            try encoder.encode(exported).write(to: url, options: .atomic)
             log("검증 카탈로그 내보내기 완료")
         } catch { log(error.localizedDescription, error: true) }
     }

@@ -101,7 +101,7 @@ final class CatalogTests: XCTestCase {
 
     func testRepositoryURLRejectsPathsAndQueryInjection() throws {
         XCTAssertEqual(try CatalogStore.requestURL(repository: "swift-man/SKAdnetworkMerge").host, "api.github.com")
-        for invalid in ["", "https://github.com/a/b", "a/b/c", "a/b?ref=other", "../.."] {
+        for invalid in ["", "https://github.com/a/b", "a/b/c", "a/b?ref=other", "../..", "a\n/b", "a/b\n"] {
             XCTAssertThrowsError(try CatalogStore.requestURL(repository: invalid))
         }
     }
@@ -110,5 +110,32 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(Set(AdService.mediations.map(\.id)), ["admob-mediation", "max", "levelplay", "fairbid", "topon"])
         XCTAssertEqual(AdService.networks.count, 6)
         XCTAssertEqual(Set(AdService.all.map(\.id)).count, 11)
+    }
+
+    @MainActor
+    func testCatalogOrderAfterLocalAndRemoteChanges() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = CatalogStore(directory: directory)
+        let model = PlistWorkspaceModel(store: store)
+        for id in ["pangle", "admob"] {
+            try model.verifySource(id: id, sourceURL: "https://example.com", text: "cstr6suwn9.skadnetwork")
+        }
+        XCTAssertEqual(model.catalog.entries.map(\.id), ["admob", "pangle"])
+        let remote = AdCatalog(version: "2", entries: [entry("meta", identifiers: ["4dzt52r2t5.skadnetwork"])])
+        await model.sync { _ in remote }
+        XCTAssertEqual(try store.load().entries.map(\.id), ["admob", "meta", "pangle"])
+    }
+
+    func testRateLimitRequiresExhaustedQuota() throws {
+        let url = try CatalogStore.requestURL(repository: "a/b")
+        for status in [403, 429] {
+            let headers = ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700000000"]
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers))
+            guard case .rateLimited(let date) = CatalogStore.responseError(response) else { return XCTFail() }
+            XCTAssertEqual(date?.timeIntervalSince1970, 1700000000)
+        }
+        let denied = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 403, httpVersion: nil, headerFields: nil))
+        guard case .http(403) = CatalogStore.responseError(denied) else { return XCTFail() }
     }
 }

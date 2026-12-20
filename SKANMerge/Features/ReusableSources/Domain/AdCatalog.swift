@@ -62,10 +62,13 @@ struct AdCatalog: Codable, Equatable {
 }
 
 enum CatalogError: LocalizedError {
+    case rateLimited(Date?)
     case invalidIDs([String])
     case invalid, invalidRepository, http(Int), oversized
     var errorDescription: String? {
         switch self {
+        case .rateLimited(let reset):
+            "GitHub 요청 한도에 도달했습니다. \(reset?.formatted() ?? "잠시") 후 다시 시도하세요. 마지막 검증 데이터를 유지합니다."
         case .invalidIDs(let ids): "형식 오류 \(ids.count)개: \(ids.prefix(3).joined(separator: ", "))"
         case .invalid: "카탈로그 형식, 출처, 검증일 또는 ID가 올바르지 않습니다."
         case .invalidRepository: "GitHub 저장소를 owner/repo 형식으로 입력하세요."
